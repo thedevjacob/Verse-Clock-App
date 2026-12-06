@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.verseclock'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'app.verseclock'
+        minSdk 21
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // The clock page is the repository's web/ folder, used as-is. If
+    // web/data/nkjv-nt.js exists on the machine that builds, it is bundled too.
+    sourceSets {
+        main {
+            assets.srcDirs = ['../../web']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+}
+
+// Print whether this build includes the NKJV, so nobody is surprised later.
+tasks.register('reportNkjv') {
+    def f = rootProject.file('../web/data/nkjv-nt.js')
+    doLast {
+        logger.lifecycle(f.exists()
+            ? 'Verse Clock: NKJV New Testament (web/data/nkjv-nt.js) WILL be bundled in this APK.'
+            : 'Verse Clock: no web/data/nkjv-nt.js, so this APK has the Septuagint only. NKJV can be loaded in the app\'s settings.')
+    }
+}
+preBuild.dependsOn('reportNkjv')

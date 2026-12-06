@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#f3e6cc">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file: 'unsafe-inline' blob: data:; connect-src 'none'">
+<title>Verse Clock</title>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/clock.css">
+
+<!-- One clock face. Used full screen and, scaled down, for every preview tile. -->
+<template id="stage-template">
+  <div class="stage">
+    <div class="s-time-block">
+      <div class="s-book"></div>
+      <div class="s-time"><span class="s-hm"></span><span class="s-ampm"></span></div>
+      <div class="s-date"></div>
+    </div>
+    <div class="s-rule"><span class="s-line"></span><svg class="s-cross" viewBox="0 0 100 100" aria-hidden="true"><path d="M43 22h14v21h21v14H57v21H43V57H22V43h21z"/><circle cx="50" cy="12" r="7"/><circle cx="39" cy="19" r="5"/><circle cx="61" cy="19" r="5"/><circle cx="50" cy="88" r="7"/><circle cx="39" cy="81" r="5"/><circle cx="61" cy="81" r="5"/><circle cx="12" cy="50" r="7"/><circle cx="19" cy="39" r="5"/><circle cx="19" cy="61" r="5"/><circle cx="88" cy="50" r="7"/><circle cx="81" cy="39" r="5"/><circle cx="81" cy="61" r="5"/></svg><span class="s-line"></span></div>
+    <div class="s-verse-block">
+      <div class="s-verse-box"><p class="s-verse"></p></div>
+      <div class="s-ref"></div>
+    </div>
+  </div>
+</template>
+
+<template id="app-template">
+  <main id="clock" aria-live="polite"></main>
+  <div id="preview-banner" class="preview-banner" hidden></div>
+
+  <div id="sheet-backdrop" class="sheet-backdrop" hidden>
+    <div class="sheet" role="dialog" aria-label="Settings">
+      <header class="sheet-head">
+        <div>
+          <h2>Verse Clock</h2>
+          <p id="now-showing" class="sub"></p>
+        </div>
+        <button id="settings-done" type="button" class="done">Done</button>
+      </header>
+
+      <section class="group">
+        <h3>Style</h3>
+        <div id="style-grid" class="tiles"></div>
+      </section>
+
+      <section class="group">
+        <h3>Daytime color</h3>
+        <div id="day-grid" class="tiles"></div>
+      </section>
+
+      <section class="group">
+        <h3>Evening</h3>
+        <div class="list">
+          <label class="item"><span>Switch to the evening color automatically</span><input id="auto-evening" type="checkbox" class="switch"></label>
+          <div class="item"><span>Evening hours</span><span class="inline"><input id="evening-start" type="time"> <span class="muted">to</span> <input id="evening-end" type="time"></span></div>
+          <label class="item app-only"><span>Lower screen brightness in the evening</span><input id="dim-screen" type="checkbox" class="switch"></label>
+        </div>
+        <div id="evening-grid" class="tiles"></div>
+      </section>
+
+      <section class="group">
+        <h3>Clock</h3>
+        <div class="list">
+          <div class="item"><span>Hours</span>
+            <div class="seg" data-setting="hour24"><button type="button" data-value="false">12-hour</button><button type="button" data-value="true">24-hour</button></div>
+          </div>
+          <label class="item"><span>Show AM / PM</span><input id="show-ampm" type="checkbox" class="switch"></label>
+          <div class="item"><span>Text size</span><input id="scale" type="range" min="0.8" max="1.3" step="0.05"></div>
+          <div class="item"><span>Try a time</span><span class="inline"><input id="preview-time" type="time"><button id="preview-clear" type="button">Back to now</button></span></div>
+        </div>
+      </section>
+
+      <section class="group">
+        <h3>Scripture</h3>
+        <div class="list">
+          <div class="item stack"><span>New Testament translation</span>
+            <div class="seg" data-setting="ntTranslation">
+              <button type="button" data-value="NKJV">NKJV</button><button type="button" data-value="KJV">KJV</button><button type="button" data-value="WEB">WEB</button>
+            </div>
+          </div>
+          <p id="nt-note" class="note"></p>
+          <div class="item stack"><span>Old Testament</span>
+            <span class="muted">Updated Brenton English Septuagint, with Septuagint (Agpeya) Psalm numbering</span></div>
+          <label class="item"><span>Also use 1 Esdras, Prayer of Manasseh, 3 &amp; 4 Maccabees <span class="muted">(not in the Coptic Orthodox canon)</span></span><input id="extra-books" type="checkbox" class="switch"></label>
+        </div>
+        <h4>Favorites</h4>
+        <p class="note">Shown when no verse matches the time, such as on the hour. One per line; Psalms use Septuagint numbering.</p>
+        <textarea id="favorites" rows="7" spellcheck="false"></textarea>
+        <p id="favorites-status" class="note"></p>
+      </section>
+
+      <section class="group">
+        <h3>NKJV file</h3>
+        <p id="nkjv-status" class="note"></p>
+        <div class="buttons">
+          <button id="nkjv-import" type="button">Load NKJV file&hellip;</button>
+          <button id="nkjv-remove" type="button">Remove</button>
+          <button id="nkjv-export-js" type="button" class="browser-only">Save nkjv-nt.js for the app build</button>
+          <button id="nkjv-export-html" type="button" class="standalone-only">Save this clock with NKJV built in</button>
+        </div>
+        <input id="nkjv-file" type="file" hidden>
+      </section>
+
+      <section class="group browser-only">
+        <h3>Screen</h3>
+        <div class="buttons"><button id="fullscreen" type="button">Full screen</button></div>
+        <p id="wakelock-status" class="note"></p>
+      </section>
+
+      <section class="group">
+        <h3>About</h3>
+        <p class="note">Each minute shows a verse whose chapter and verse match the time: at 3:16, a chapter 3, verse 16.</p>
+        <p class="note"><b>Old Testament:</b> Updated Brenton English Septuagint, public domain (spelling updates CC0, Adam Boyd 2020), from eBible.org.
+          All books of the Coptic Orthodox Old Testament: the Law, History, Wisdom and Prophets, with Tobit, Judith, Esther (with the Greek additions),
+          Wisdom, Sirach, Baruch, the Epistle of Jeremiah, Daniel (with the Song of the Three Holy Children), Susanna, Bel and the Dragon,
+          1 &amp; 2 Maccabees, and Psalm 151.</p>
+        <p class="note"><b>New Testament:</b> NKJV &mdash; Scripture taken from the New King James Version&reg;. Copyright &copy; 1982 by Thomas Nelson. Used by permission. All rights reserved.
+          Loaded from a file on this device; not included with Verse Clock.
+          KJV (King James Version) and WEB (World English Bible) are public domain, from eBible.org.</p>
+        <p class="note">Fonts: Inter, EB Garamond, Lora, Fraunces and Cinzel (SIL Open Font License).
+          Works fully offline: no network, no accounts.</p>
+      </section>
+    </div>
+  </div>
+</template>
+<script src="data/brenton-ot.js"></script>
+<script src="data/kjv-nt.js"></script>
+<script src="data/web-nt.js"></script>
+<script src="data/nkjv-nt.js" onerror="this.remove()"></script>
+<script src="js/core.js"></script>
+<script src="js/looks.js"></script>
+<script src="js/app.js"></script>
+</head>
+<body></body>
+</html>

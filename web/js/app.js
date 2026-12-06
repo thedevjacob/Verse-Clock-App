@@ -1,0 +1,566 @@
+/* Verse Clock page: rendering, looks and settings. Verse logic lives in core.js. */
+(function () {
+  'use strict';
+
+  var Core = window.VerseCore;
+  var Looks = window.VerseClockLooks;
+  var Android = window.VerseClockAndroid || null;   // present inside the Android app
+  var SETTINGS_KEY = 'verseclock.settings.v2';
+  var NKJV_KEY = 'verseclock.nkjv.v1';
+  var SHEET_IDLE_MS = 3 * 60 * 1000;               // settings close themselves after 3 idle minutes
+
+  var DEFAULT_FAVORITES = [
+    'Psalm 22:1', 'Psalm 22:4', 'Psalm 26:1', 'Psalm 33:9', 'Psalm 45:11', 'Psalm 90:2',
+    'Psalm 102:1', 'Psalm 118:105', 'Psalm 120:2', 'Numbers 6:24-26', 'Joshua 1:9',
+    'Proverbs 3:5', 'Isaiah 40:31', 'Lamentations 3:22-23', 'Sirach 2:6',
+    'Matthew 11:28', 'John 3:16', 'John 14:27', 'Romans 8:28', 'Philippians 4:13', '1 Peter 5:7'
+  ];
+
+  var DEFAULTS = {
+    style: 'classic',
+    dayColor: 'parchment',
+    eveningColor: 'ember',
+    autoEvening: true,
+    eveningStart: '19:00',
+    eveningEnd: '07:00',
+    dimScreen: true,
+    hour24: false,
+    showAmPm: false,
+    scale: 1,
+    ntTranslation: 'NKJV',
+    includeExtraBooks: false,
+    favorites: DEFAULT_FAVORITES.join('\n')
+  };
+
+  var TR_NAMES = {
+    LXX: 'Updated Brenton English Septuagint',
+    NKJV: 'New King James Version',
+    KJV: 'King James Version',
+    WEB: 'World English Bible'
+  };
+
+  var settings = loadSettings();
+  var nkjv = null;         // { books, verseCount, source: 'bundled' | 'imported', name }
+  var ntKey = 'KJV';       // the New Testament actually in use
+  var library = null;
+  var mainStage = null;
+  var lastKey = '';
+  var current = null;      // the state on screen
+  var preview = null;      // { h, m, until } while "Try a time" is active
+  var dimmed = null;
+  var sheetTimer = null;
+  var $ = function (id) { return document.getElementById(id); };
+  var each = function (list, fn) { Array.prototype.forEach.call(list, fn); };
+
+  // ------------------------------------------------------------- storage
+
+  function loadSettings() {
+    var s = {};
+    try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}; } catch (e) { s = {}; }
+    var out = {};
+    Object.keys(DEFAULTS).forEach(function (k) { out[k] = s[k] !== undefined ? s[k] : DEFAULTS[k]; });
+    return out;
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* storage full or blocked */ }
+  }
+
+  function loadNkjv() {
+    if (window.NKJV_DATA && window.NKJV_DATA.books) {
+      return { books: window.NKJV_DATA.books, verseCount: window.NKJV_DATA.verseCount, source: 'bundled',
+               name: window.NKJV_DATA.name || 'nkjv-nt.js' };
+    }
+    try {
+      var saved = JSON.parse(localStorage.getItem(NKJV_KEY) || 'null');
+      if (saved && saved.books) { saved.source = 'imported'; return saved; }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+
+  // ------------------------------------------------------------- library
+
+  function ntSource() {
+    var builtin = window.NT_BUILTIN || {};
+    if (settings.ntTranslation === 'NKJV' && nkjv) return { key: 'NKJV', books: nkjv.books };
+    var key = settings.ntTranslation !== 'NKJV' && builtin[settings.ntTranslation] ? settings.ntTranslation : 'KJV';
+    return builtin[key] ? { key: key, books: builtin[key].books } : null;
+  }
+
+  function buildLibrary() {
+    var translations = [{ key: 'LXX', books: window.BRENTON_DATA.books }];
+    var nt = ntSource();
+    ntKey = nt ? nt.key : '';
+    if (nt) {
+      translations.push({
+        key: 'NT',
+        books: Core.NT_BOOKS.filter(function (b) { return nt.books[b[0]]; }).map(function (b) {
+          return { id: b[0], name: b[1], extra: false, chapters: nt.books[b[0]] };
+        })
+      });
+    }
+    library = new Core.Library(translations);
+    lastKey = '';
+  }
+
+  function favoriteList() {
+    return settings.favorites.split(/\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+
+  function trName(tr) { return TR_NAMES[tr === 'NT' ? ntKey : tr] || tr; }
+
+  // --------------------------------------------------------------- state
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function minutesOf(hhmm) { var p = String(hhmm || '0:0').split(':'); return (+p[0] || 0) * 60 + (+p[1] || 0); }
+
+  function isEvening(h24, m) {
+    if (!settings.autoEvening) return false;
+    var t = h24 * 60 + m, a = minutesOf(settings.eveningStart), b = minutesOf(settings.eveningEnd);
+    return a <= b ? (t >= a && t < b) : (t >= a || t < b);
+  }
+
+  function computeState() {
+    var now = new Date();
+    if (preview && Date.now() > preview.until) { preview = null; updatePreviewUI(); }
+    var h24 = preview ? preview.h : now.getHours();
+    var m = preview ? preview.m : now.getMinutes();
+    var shownHour = settings.hour24 ? h24 : (h24 % 12 || 12);
+    var verse = library.pick(now, shownHour, m, { includeExtraBooks: settings.includeExtraBooks, favorites: favoriteList() });
+    var ref = null;
+    if (verse) {
+      var c = verse.displayC || verse.c;
+      ref = {
+        book: verse.name || library.bookName(verse.tr, verse.book),
+        nums: c + ':' + verse.v + (verse.vEnd && verse.vEnd !== verse.v ? '–' + verse.vEnd : '')
+      };
+    }
+    return {
+      now: now,
+      h24: h24,
+      m: m,
+      timeText: settings.hour24 ? pad(h24) + ':' + pad(m) : shownHour + ':' + pad(m),
+      ampm: settings.hour24 || !settings.showAmPm ? '' : (h24 < 12 ? 'AM' : 'PM'),
+      dateText: now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
+      evening: isEvening(h24, m),
+      verse: verse,
+      ref: ref
+    };
+  }
+
+  // --------------------------------------------------------------- stage
+
+  function newStage() {
+    return $('stage-template').content.firstElementChild.cloneNode(true);
+  }
+
+  function fillStage(stage, st, styleId, colorId) {
+    var fav = !st.verse || st.verse.favorite;
+    stage.className = 'stage style-' + styleId + ' color-' + colorId + (fav ? ' is-fav' : '');
+    stage.style.setProperty('--scale', settings.scale);
+    stage.querySelector('.s-hm').textContent = st.timeText;
+    stage.querySelector('.s-ampm').textContent = st.ampm;
+    stage.querySelector('.s-date').textContent = st.dateText;
+    stage.querySelector('.s-book').textContent = st.ref && !fav ? st.ref.book : ' ';
+    stage.querySelector('.s-verse').textContent = st.verse ? st.verse.text : '';
+    stage.querySelector('.s-ref').textContent = st.ref ? st.ref.book + ' ' + st.ref.nums : '';
+  }
+
+  var VERSE_MAX = { verse: 10.5, twoup: 7.6, elegant: 7.4, simple: 4.6, corner: 6, caption: 6.2 };   // largest verse size, % of the clock's height
+
+  /* Make the verse as large as fits its space. */
+  function fitStage(stage) {
+    var box = stage.querySelector('.s-verse-box'), p = stage.querySelector('.s-verse');
+    if (!p.textContent || !box.clientHeight) return;
+    var styleId = (/style-(\w+)/.exec(stage.className) || [])[1];
+    var h = stage.clientHeight / 100;
+    var lo = 2 * h, hi = (VERSE_MAX[styleId] || 8) * h * settings.scale, best = lo;
+    for (var i = 0; i < 13; i++) {
+      var mid = (lo + hi) / 2;
+      p.style.fontSize = mid + 'px';
+      if (p.scrollHeight <= box.clientHeight && p.scrollWidth <= box.clientWidth) { best = mid; lo = mid; }
+      else hi = mid;
+    }
+    p.style.fontSize = Math.floor(best) + 'px';
+  }
+
+  function activeColor(st) { return st.evening ? settings.eveningColor : settings.dayColor; }
+
+  function render(force) {
+    var st = computeState();
+    applyDim(st.evening);
+    var key = [st.now.toDateString(), st.h24, st.m, st.evening, JSON.stringify(settings), ntKey,
+               nkjv ? nkjv.verseCount : 0].join('|');
+    if (!force && key === lastKey) return;
+    var first = !lastKey;
+    lastKey = key;
+    current = st;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', st.evening ? '#150e08' : '#f4e8cf');
+
+    var swap = function () {
+      fillStage(mainStage, st, settings.style, activeColor(st));
+      fitStage(mainStage);
+      mainStage.classList.remove('changing');
+    };
+    if (first || force) { swap(); }
+    else { mainStage.classList.add('changing'); setTimeout(swap, 560); }
+    updateNowShowing();
+  }
+
+  function applyDim(evening) {
+    var want = evening && settings.dimScreen;
+    if (Android && Android.setDimmed && want !== dimmed) {
+      try { Android.setDimmed(want); } catch (e) { /* ignore */ }
+    }
+    dimmed = want;
+  }
+
+  function scheduleTick() {
+    var now = new Date();
+    setTimeout(function () { render(false); scheduleTick(); },
+      (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 30);
+  }
+
+  // ------------------------------------------------------- settings sheet
+
+  function openSheet() {
+    var back = $('sheet-backdrop');
+    if (!back.hidden) return;
+    syncSettingsUI();
+    back.hidden = false;
+    void back.offsetWidth;                    // start the transition from the hidden state
+    back.classList.add('open');
+    buildTiles();
+    poke();
+  }
+
+  function closeSheet() {
+    var back = $('sheet-backdrop');
+    if (back.hidden) return;
+    clearTimeout(sheetTimer);
+    back.classList.remove('open');
+    saveSettings();
+    setTimeout(function () { back.hidden = true; $('style-grid').innerHTML = $('day-grid').innerHTML = $('evening-grid').innerHTML = ''; }, 450);
+    render(true);
+  }
+
+  function poke() {
+    clearTimeout(sheetTimer);
+    sheetTimer = setTimeout(closeSheet, SHEET_IDLE_MS);
+  }
+
+  function changed() { saveSettings(); render(true); }
+
+  /* Preview tiles: real clock faces, drawn at 1280x800 and scaled down. */
+  function makeTile(name, styleId, colorId, isOn, onPick) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tile' + (isOn ? ' on' : '');
+    var frame = document.createElement('div');
+    frame.className = 'tile-frame';
+    var stage = newStage();
+    frame.appendChild(stage);
+    var label = document.createElement('span');
+    label.className = 'tile-name';
+    label.textContent = name;
+    btn.appendChild(frame);
+    btn.appendChild(label);
+    btn.addEventListener('click', onPick);
+    btn._paint = function () {
+      fillStage(stage, current, styleId(), colorId());
+      fitStage(stage);
+      stage.style.transform = 'scale(' + frame.clientWidth / 1280 + ')';
+    };
+    return btn;
+  }
+
+  function buildTiles() {
+    var st = current;
+    var groups = [
+      ['style-grid', Looks.styles, function (s) { return [function () { return s.id; }, function () { return activeColor(st); }, settings.style === s.id, function () { settings.style = s.id; }]; }],
+      ['day-grid', Looks.colors.filter(function (c) { return !c.dark; }), function (c) { return [function () { return settings.style; }, function () { return c.id; }, settings.dayColor === c.id, function () { settings.dayColor = c.id; }]; }],
+      ['evening-grid', Looks.colors.filter(function (c) { return c.dark; }), function (c) { return [function () { return settings.style; }, function () { return c.id; }, settings.eveningColor === c.id, function () { settings.eveningColor = c.id; }]; }]
+    ];
+    var tiles = [];
+    groups.forEach(function (g) {
+      var grid = $(g[0]);
+      grid.innerHTML = '';
+      g[1].forEach(function (item) {
+        var a = g[2](item);
+        var tile = makeTile(item.name, a[0], a[1], a[2], function () {
+          a[3]();
+          changed();
+          buildTiles();                 // other previews follow the new choice
+          poke();
+        });
+        grid.appendChild(tile);
+        tiles.push(tile);
+      });
+    });
+    // Paint after layout, a few per frame so the sheet animation stays smooth.
+    var i = 0;
+    (function paintSome() {
+      for (var n = 0; n < 4 && i < tiles.length; n++, i++) tiles[i]._paint();
+      if (i < tiles.length) requestAnimationFrame(paintSome);
+    })();
+  }
+
+  function syncSettingsUI() {
+    each(document.querySelectorAll('.seg'), function (seg) {
+      var val = String(settings[seg.getAttribute('data-setting')]);
+      each(seg.children, function (b) { b.classList.toggle('on', b.getAttribute('data-value') === val); });
+    });
+    $('auto-evening').checked = !!settings.autoEvening;
+    $('evening-start').value = settings.eveningStart;
+    $('evening-end').value = settings.eveningEnd;
+    $('dim-screen').checked = !!settings.dimScreen;
+    $('show-ampm').checked = !!settings.showAmPm;
+    $('scale').value = settings.scale;
+    $('extra-books').checked = !!settings.includeExtraBooks;
+    $('favorites').value = settings.favorites;
+    updateNtNote();
+    updateFavoritesStatus();
+    updateNkjvStatus();
+    updatePreviewUI();
+    updateNowShowing();
+  }
+
+  function updateNowShowing() {
+    var el = $('now-showing');
+    if (!el || !current || !current.verse) return;
+    el.textContent = (current.verse.favorite ? 'Favorite: ' : 'Now showing: ') + current.ref.book + ' ' + current.ref.nums +
+      ' · ' + trName(current.verse.tr);
+  }
+
+  function updateNtNote() {
+    var el = $('nt-note');
+    if (settings.ntTranslation === 'NKJV' && !nkjv) {
+      el.textContent = 'The NKJV isn’t loaded yet, so the King James Version is shown for now. Load the NKJV file below.';
+      el.classList.add('error');
+    } else {
+      el.textContent = 'Showing the ' + TR_NAMES[ntKey] + ' for the New Testament.';
+      el.classList.remove('error');
+    }
+  }
+
+  function updateFavoritesStatus() {
+    var list = favoriteList(), missing = [];
+    list.forEach(function (f) { if (!library.resolveFavorite(f)) missing.push(f); });
+    var el = $('favorites-status');
+    var found = list.length - missing.length;
+    el.textContent = found + ' of ' + list.length + ' favorites found.' + (missing.length ? ' Not found: ' + missing.join(', ') + '.' : '');
+    el.classList.toggle('error', found === 0);
+  }
+
+  function updateNkjvStatus(extra) {
+    var el = $('nkjv-status');
+    var text = !nkjv
+      ? 'No NKJV file loaded on this device.'
+      : 'NKJV New Testament ' + (nkjv.source === 'bundled' ? 'built in' : 'loaded from “' + (nkjv.name || 'file') + '”') +
+        ': ' + Object.keys(nkjv.books).length + ' books, ' + Number(nkjv.verseCount).toLocaleString() + ' verses.';
+    el.textContent = text + (extra ? ' ' + extra : '');
+    el.classList.remove('error');
+    $('nkjv-remove').disabled = !nkjv || nkjv.source !== 'imported';
+    $('nkjv-export-js').disabled = !nkjv;
+    $('nkjv-export-html').disabled = !nkjv;
+  }
+
+  function showNkjvError(msg) {
+    var el = $('nkjv-status');
+    el.textContent = msg;
+    el.classList.add('error');
+  }
+
+  function importNkjv(file) {
+    var reader = new FileReader();
+    showNkjvError('Reading “' + file.name + '”…');
+    reader.onerror = function () { showNkjvError('Could not read that file.'); };
+    reader.onload = function () {
+      var result;
+      try { result = Core.parseBibleFile(reader.result); }
+      catch (e) { showNkjvError('Could not read that file: ' + e.message); return; }
+      if (result.verseCount < 100) {
+        showNkjvError('No New Testament verses were found in “' + file.name + '” (read as ' + result.format + ').' +
+          (result.unknownBooks.length ? ' Unrecognised book names: ' + result.unknownBooks.slice(0, 8).join(', ') + '.' : '') +
+          ' See the README for the file layouts Verse Clock understands.');
+        return;
+      }
+      var record = { books: result.books, verseCount: result.verseCount, name: file.name, loaded: new Date().toISOString() };
+      try { localStorage.setItem(NKJV_KEY, JSON.stringify(record)); }
+      catch (e) { showNkjvError('The file was read, but there was no room to store it on this device.'); return; }
+      if (!nkjv || nkjv.source !== 'bundled') { record.source = 'imported'; nkjv = record; }
+      settings.ntTranslation = 'NKJV';
+      saveSettings();
+      buildLibrary();
+      var notes = [];
+      if (result.bookCount < 27) notes.push('Only ' + result.bookCount + ' of 27 books were found.');
+      else if (result.verseCount < 7900) notes.push('A complete New Testament has about 7,950 verses; some may be missing.');
+      if (result.skippedOT) notes.push('Skipped ' + result.skippedOT.toLocaleString() + ' Old Testament verses (the Septuagint is used for those).');
+      render(true);
+      syncSettingsUI();
+      updateNkjvStatus(notes.join(' '));
+    };
+    reader.readAsText(file);
+  }
+
+  function download(filename, text, type) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: type }));
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+
+  function nkjvScriptText() {
+    var payload = { name: nkjv.name, verseCount: nkjv.verseCount, books: nkjv.books };
+    return '// NKJV New Testament for Verse Clock. Personal use only; do not publish or commit this file.\n' +
+      'window.NKJV_DATA = ' + JSON.stringify(payload).replace(/</g, '\\u003c') + ';\n';
+  }
+
+  /* In the single-file version, rebuild this page from its own <head> with the NKJV added. */
+  function exportStandaloneWithNkjv() {
+    var parts = [];
+    each(document.head.children, function (el) {
+      if (el.hasAttribute('data-nkjv')) return;
+      if (el.getAttribute('data-role') === 'core') parts.push('<script data-nkjv>\n' + nkjvScriptText() + '</' + 'script>');
+      parts.push(el.outerHTML);
+    });
+    download('verse-clock-with-nkjv.html',
+      '<!DOCTYPE html>\n<html lang="en" data-standalone="1">\n<head>\n' + parts.join('\n') + '\n</head>\n<body></body>\n</html>\n',
+      'text/html');
+  }
+
+  function updatePreviewUI() {
+    var banner = $('preview-banner');
+    if (preview) {
+      banner.hidden = false;
+      banner.textContent = 'Preview ' + pad(preview.h) + ':' + pad(preview.m) + ' — back to the real time in a minute';
+    } else {
+      banner.hidden = true;
+      if ($('preview-time')) $('preview-time').value = '';
+    }
+  }
+
+  function bindSettings() {
+    var sheet = document.querySelector('.sheet');
+    ['pointerdown', 'input', 'scroll'].forEach(function (ev) { sheet.addEventListener(ev, poke, true); });
+
+    each(document.querySelectorAll('.seg'), function (seg) {
+      seg.addEventListener('click', function (ev) {
+        var b = ev.target.closest('button');
+        if (!b) return;
+        var raw = b.getAttribute('data-value');
+        var name = seg.getAttribute('data-setting');
+        settings[name] = raw === 'true' ? true : raw === 'false' ? false : raw;
+        if (name === 'ntTranslation') buildLibrary();
+        changed(); syncSettingsUI(); buildTiles();
+      });
+    });
+    var toggle = function (id, key) {
+      $(id).addEventListener('change', function () { settings[key] = this.checked; dimmed = null; changed(); buildTiles(); });
+    };
+    toggle('auto-evening', 'autoEvening');
+    toggle('dim-screen', 'dimScreen');
+    toggle('show-ampm', 'showAmPm');
+    toggle('extra-books', 'includeExtraBooks');
+    $('scale').addEventListener('change', function () { settings.scale = +this.value; changed(); buildTiles(); });
+    $('evening-start').addEventListener('change', function () { if (this.value) { settings.eveningStart = this.value; changed(); } });
+    $('evening-end').addEventListener('change', function () { if (this.value) { settings.eveningEnd = this.value; changed(); } });
+    $('favorites').addEventListener('input', function () { settings.favorites = this.value; saveSettings(); updateFavoritesStatus(); });
+    $('preview-time').addEventListener('change', function () {
+      if (!this.value) return;
+      var p = this.value.split(':');
+      preview = { h: +p[0], m: +p[1], until: Date.now() + 75 * 1000 };
+      updatePreviewUI(); render(true); buildTiles();
+    });
+    $('preview-clear').addEventListener('click', function () { preview = null; updatePreviewUI(); render(true); buildTiles(); });
+    $('nkjv-import').addEventListener('click', function () { $('nkjv-file').value = ''; $('nkjv-file').click(); });
+    $('nkjv-file').addEventListener('change', function () { if (this.files && this.files[0]) importNkjv(this.files[0]); });
+    $('nkjv-remove').addEventListener('click', function () {
+      localStorage.removeItem(NKJV_KEY);
+      nkjv = loadNkjv();
+      buildLibrary(); render(true); syncSettingsUI();
+    });
+    $('nkjv-export-js').addEventListener('click', function () { if (nkjv) download('nkjv-nt.js', nkjvScriptText(), 'text/javascript'); });
+    $('nkjv-export-html').addEventListener('click', function () { if (nkjv) exportStandaloneWithNkjv(); });
+    $('fullscreen').addEventListener('click', function () {
+      var el = document.documentElement;
+      (el.requestFullscreen || el.webkitRequestFullscreen || function () {}).call(el);
+      requestWakeLock();
+    });
+    $('settings-done').addEventListener('click', closeSheet);
+    $('sheet-backdrop').addEventListener('click', function (ev) { if (ev.target === this) closeSheet(); });
+  }
+
+  // ------------------------------------------------------- screen wake lock
+
+  var wakeLock = null;
+  function requestWakeLock() {
+    var status = $('wakelock-status');
+    if (Android) return;  // the app keeps the screen on itself
+    if (!('wakeLock' in navigator)) {
+      if (status) status.textContent = 'This browser can’t keep the screen on; the Android app can.';
+      return;
+    }
+    navigator.wakeLock.request('screen').then(function (lock) {
+      wakeLock = lock;
+      if (status) status.textContent = 'The screen is kept on while this page is open.';
+      lock.addEventListener('release', function () { wakeLock = null; });
+    }).catch(function () {
+      if (status) status.textContent = 'Tap “Full screen” to keep the screen on.';
+    });
+  }
+
+  // ------------------------------------------------------------------ init
+
+  function init() {
+    document.body.appendChild($('app-template').content.cloneNode(true));
+    if (Android) document.body.classList.add('is-app');
+    if (document.documentElement.hasAttribute('data-standalone')) document.body.classList.add('is-standalone');
+
+    mainStage = newStage();
+    $('clock').appendChild(mainStage);
+    if (!window.BRENTON_DATA) {
+      mainStage.querySelector('.s-verse').textContent = 'The Septuagint data file (data/brenton-ot.js) is missing.';
+      return;
+    }
+    nkjv = loadNkjv();
+    buildLibrary();
+    bindSettings();
+
+    // Tap anywhere on the clock to open Settings.
+    $('clock').addEventListener('click', openSheet);
+
+    window.addEventListener('resize', function () {
+      fitStage(mainStage);
+      if (!$('sheet-backdrop').hidden) buildTiles();
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') { render(true); if (!wakeLock) requestWakeLock(); }
+    });
+    window.verseClockOnResume = function () { dimmed = null; render(true); };
+    window.verseClockBack = function () {
+      if ($('sheet-backdrop').hidden) return false;
+      closeSheet();
+      return true;
+    };
+
+    var start = function () {
+      render(true);
+      scheduleTick();
+      setInterval(function () { render(false); }, 15000);   // catches sleep/wake and clock changes
+      requestWakeLock();
+    };
+    // Wait for the bundled fonts so the first fit uses the right letter widths.
+    if (document.fonts && document.fonts.load) {
+      Promise.all(['Inter', 'Lora', 'EB Garamond', 'Fraunces', 'Cinzel'].map(function (f) {
+        return document.fonts.load('20px "' + f + '"').catch(function () {});
+      })).then(start, start);
+    } else start();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

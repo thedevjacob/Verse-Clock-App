@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Verse Clock</string>
+    <string name="back_again">Press back again to close the clock</string>
+    <string name="choose_file">Choose the NKJV file</string>
+</resources>

@@ -1,0 +1,31 @@
+# NKJV text is copyrighted: never commit it, in any form.
+web/data/nkjv-nt.js
+*nkjv*.txt
+*nkjv*.json
+*nkjv*.csv
+*nkjv*.xml
+*nkjv*.usfm
+*NKJV*
+dist/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/app/*.iml
+android/captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Your own Bible files (e.g. private/NKJV.xml) stay on your machine.
+private/
