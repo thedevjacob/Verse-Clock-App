@@ -6,6 +6,8 @@ web/data/nkjv-nt.js
 *nkjv*.xml
 *nkjv*.usfm
 *NKJV*
+# This guide has no NKJV text; it only explains how to add your own file.
+!docs/nkjv.md
 dist/
 
 # Android / Gradle
