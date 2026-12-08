@@ -73,6 +73,21 @@ test('Pick matches the time and is stable for the same minute', () => {
   assert.ok(!a.favorite);
 });
 
+test('Picks prefer verses that read well on their own', () => {
+  const lib = new Core.Library([{ key: 'LXX', books: LXX.books }]);
+  const warm = { book: 'PSA', text: 'The Lord is my refuge and my strength; I will trust in him.' };
+  const cold = { book: '1KI', text: 'And the bases were ten cubits, and the sockets of brass, a hundred talents.' };
+  assert.ok(Core.verseScore(warm) > Core.verseScore(cold));
+  // Across a day, the pick is never worse than the best candidate by more than one point.
+  const d = new Date(2026, 11, 6);
+  for (let h = 1; h <= 12; h++) for (let m = 1; m <= 59; m++) {
+    const all = lib.matches(h, m);
+    if (!all.length) continue;
+    const best = Math.max(...all.map(Core.verseScore));
+    assert.ok(Core.verseScore(lib.pick(d, h, m, {})) >= best - 1, `${h}:${m}`);
+  }
+});
+
 test('Extra books are excluded unless enabled', () => {
   const lib = new Core.Library([{ key: 'LXX', books: LXX.books }]);
   const ids = lib.matches(1, 5).map(x => x.book);

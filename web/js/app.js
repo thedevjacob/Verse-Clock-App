@@ -23,7 +23,6 @@
     autoEvening: true,
     eveningStart: '19:00',
     eveningEnd: '07:00',
-    dimScreen: true,
     hour24: false,
     showAmPm: false,
     scale: 1,
@@ -47,7 +46,6 @@
   var lastKey = '';
   var current = null;      // the state on screen
   var preview = null;      // { h, m, until } while "Try a time" is active
-  var dimmed = null;
   var sheetTimer = null;
   var $ = function (id) { return document.getElementById(id); };
   var each = function (list, fn) { Array.prototype.forEach.call(list, fn); };
@@ -188,7 +186,6 @@
 
   function render(force) {
     var st = computeState();
-    applyDim(st.evening);
     var key = [st.now.toDateString(), st.h24, st.m, st.evening, JSON.stringify(settings), ntKey,
                nkjv ? nkjv.verseCount : 0].join('|');
     if (!force && key === lastKey) return;
@@ -208,13 +205,6 @@
     updateNowShowing();
   }
 
-  function applyDim(evening) {
-    var want = evening && settings.dimScreen;
-    if (Android && Android.setDimmed && want !== dimmed) {
-      try { Android.setDimmed(want); } catch (e) { /* ignore */ }
-    }
-    dimmed = want;
-  }
 
   function scheduleTick() {
     var now = new Date();
@@ -314,7 +304,6 @@
     $('auto-evening').checked = !!settings.autoEvening;
     $('evening-start').value = settings.eveningStart;
     $('evening-end').value = settings.eveningEnd;
-    $('dim-screen').checked = !!settings.dimScreen;
     $('show-ampm').checked = !!settings.showAmPm;
     $('scale').value = settings.scale;
     $('extra-books').checked = !!settings.includeExtraBooks;
@@ -459,10 +448,9 @@
       });
     });
     var toggle = function (id, key) {
-      $(id).addEventListener('change', function () { settings[key] = this.checked; dimmed = null; changed(); buildTiles(); });
+      $(id).addEventListener('change', function () { settings[key] = this.checked; changed(); buildTiles(); });
     };
     toggle('auto-evening', 'autoEvening');
-    toggle('dim-screen', 'dimScreen');
     toggle('show-ampm', 'showAmPm');
     toggle('extra-books', 'includeExtraBooks');
     $('scale').addEventListener('change', function () { settings.scale = +this.value; changed(); buildTiles(); });
@@ -540,7 +528,7 @@
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') { render(true); if (!wakeLock) requestWakeLock(); }
     });
-    window.verseClockOnResume = function () { dimmed = null; render(true); };
+    window.verseClockOnResume = function () { render(true); };
     window.verseClockBack = function () {
       if ($('sheet-backdrop').hidden) return false;
       closeSheet();

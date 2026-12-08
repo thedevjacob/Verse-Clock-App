@@ -34,7 +34,6 @@ public class MainActivity extends Activity {
     private static final String START_URL = "file:///android_asset/index.html";
     private static final String ASSET_PREFIX = "file:///android_asset/";
     private static final int PICK_FILE = 1;
-    private static final float EVENING_BRIGHTNESS = 0.12f;
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -179,16 +178,6 @@ public class MainActivity extends Activity {
 
     /** Called from the page as window.VerseClockAndroid. */
     private class Bridge {
-        @JavascriptInterface
-        public void setDimmed(final boolean dim) {
-            runOnUiThread(() -> {
-                WindowManager.LayoutParams lp = getWindow().getAttributes();
-                lp.screenBrightness = dim ? EVENING_BRIGHTNESS
-                        : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
-                getWindow().setAttributes(lp);
-            });
-        }
-
         @JavascriptInterface
         public boolean isApp() {
             return true;

@@ -487,6 +487,41 @@
   // lists read poorly on a clock; prefer verses of a comfortable length.
   var GOOD_MIN = 30, GOOD_MAX = 400;
 
+  // Prefer verses that speak to the reader (prayer, comfort, promises, praise)
+  // over measurements, lists, genealogies and battles. Lower-scoring verses are
+  // still used when a minute has nothing better.
+  var BOOK_WEIGHT = {};
+  ('PSA PRO WIS SIR ISA MAT MRK LUK JHN ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS ' +
+   '1PE 2PE 1JN 2JN 3JN JUD').split(' ').forEach(function (b) { BOOK_WEIGHT[b] = 3; });
+  ('JOB ECC SOL LAM JER DEU TOB BAR HOS MIC HAB ZEP ZEC JOE ACT REV RUT').split(' ')
+    .forEach(function (b) { BOOK_WEIGHT[b] = 1; });
+
+  var WARM = new RegExp('\\b(god|lord|love[sd]?|loving|beloved|heart|soul|peace|hope|faith|faithful|trust|mercy|merciful|' +
+    'grace|gracious|joy|rejoice|glad|comfort|strength|strong|refuge|shepherd|bless(ed|ing)?|pray(er|ed)?|praise|' +
+    'save[sd]?|salvation|saviou?r|light|life|eternal|kind(ness)?|compassion|forgive|rest|fear not|do not fear|' +
+    'be not afraid|do not be afraid|wisdom|righteous(ness)?|truth|good(ness)?|holy|spirit|christ|jesus|father|' +
+    'children|help|deliver|keep|guide|shield|sing|thank|wait)\\b', 'gi');
+  var PERSONAL = /\b(you|your|yours|thee|thou|thy|thine|me|my|i)\b/i;
+  var COLD = new RegExp('\\b(cubits?|talents?|shekels?|sockets?|pillars?|bases|boards|curtains|bars|rings|' +
+    'hundred|thousand|begat|begot|bore|sons of|daughters of|families|tribe|borders?|cities|villages|' +
+    'slew|slain|smote|struck|killed|sword|blood|corpses?|burned|burnt|offering|sacrifices?|bulls?|rams?|' +
+    'goats?|lambs|kids|fat|entrails|leprosy|unclean|camp|army|armies|chariots?|horsemen|captains?|' +
+    'reigned|years old|month|wrath|destroy(ed)?|perish|plague|woe|wicked|drunk(en|ards?)?|harlots?|' +
+    'adultery|whoredom|vomit|dung)\\b', 'gi');
+
+  function countHits(re, s) { var m = s.match(re); return m ? m.length : 0; }
+
+  /** How well a verse reads on its own. Higher is better; roughly -6..10. */
+  function verseScore(x) {
+    var t = x.text || '';
+    var s = BOOK_WEIGHT[x.book] || 0;
+    s += Math.min(4, countHits(WARM, t));
+    if (PERSONAL.test(t)) s += 1;
+    s -= Math.min(6, 2 * countHits(COLD, t));
+    if (t.length < GOOD_MIN || t.length > GOOD_MAX) s -= 4;
+    return s;
+  }
+
   function hashString(s) {
     var h = 2166136261;
     for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -536,8 +571,12 @@
     var dayKey = date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate();
     var seed = dayKey + ' ' + hour + ':' + minute;
     var all = this.matches(hour, minute, opts);
-    var good = all.filter(function (x) { return x.text.length >= GOOD_MIN && x.text.length <= GOOD_MAX; });
-    var hit = choose(good.length ? good : all, seed);
+    // Choose among the best-reading verses for this minute (the top score and
+    // one below it, so the same few don't repeat every day).
+    var best = -Infinity;
+    all.forEach(function (x) { x.score = verseScore(x); if (x.score > best) best = x.score; });
+    var top = all.filter(function (x) { return x.score >= best - 1; });
+    var hit = choose(top, seed);
     if (hit) return hit;
     var self = this;
     var favs = (opts.favorites || []).map(function (f) { return self.resolveFavorite(f); }).filter(Boolean);
@@ -554,7 +593,8 @@
     parseBibleFile: parseBibleFile,
     parseReference: parseReference,
     Library: Library,
-    hashString: hashString
+    hashString: hashString,
+    verseScore: verseScore
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VerseCore = api;

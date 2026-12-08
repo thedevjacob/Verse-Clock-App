@@ -27,7 +27,7 @@ Tap anywhere on the clock to open Settings. Every choice shows a live preview of
   scenes, Mountains and Sunset.
 - **9 evening colors:** Ember, Night, Midnight, Dusk, Forest, Sanctuary, Slate, and two scenes,
   Starry night and Candlelight. The clock switches to the evening color automatically (7 PM to
-  7 AM by default). The app also lowers the screen brightness in the evening.
+  7 AM by default).
 - The scenes are simple drawings in `web/img/`, made by `tools/make_scenes.py`. They're not
   photos, so they stay small and work offline.
 
@@ -39,8 +39,10 @@ the reference ("1 TIMOTHY 3:16"). Fonts are bundled, so every look works offline
 - Every minute it looks for verses whose **chapter = hour** and **verse = minute**, in every book
   it has, and picks one. The pick is fixed for that minute of that day, so it doesn't flicker
   when the tablet wakes, but a different verse comes up tomorrow.
-- Very short fragments (a Psalm title on its own) and very long lists are skipped when there is
-  a better choice.
+- It prefers verses that read well on their own: prayer, comfort, promises and praise, from
+  books such as the Psalms, Proverbs, Isaiah, the Gospels and the Epistles. Measurements,
+  genealogies, battles, very short fragments (a Psalm title on its own) and very long lists are
+  used only when a minute has nothing better.
 - When nothing matches, it shows one of your **favorites**, with its reference under the verse.
   This happens at the top of every hour (there is no verse 0).
 - It uses **every book of the Coptic Orthodox Bible**. That's all 27 New Testament books and the
@@ -152,7 +154,10 @@ to add it on the tablet.
 ### What the app does
 
 - Shows the clock full screen, locked to landscape, and **keeps the screen on while it is open**.
-- Lowers the screen brightness in the evening theme. You can turn this off in Settings.
+- Leaves screen brightness to Android. Turn on **Adaptive brightness** (Settings ▸ Display) so
+  the screen follows the room light. It learns from the brightness slider, so a nudge up in a
+  bright room or down in the dark is remembered.
+- Can be chosen as the tablet's **Home app**, so the clock opens on its own after a restart.
 - Has **no internet permission**, so it cannot go online, and it refuses to load anything outside
   its own files.
 - Back must be pressed twice to close the clock, so a stray tap doesn't close it.
@@ -187,7 +192,11 @@ Open it in the Files app and allow "Install unknown apps" for Files when asked.
   in **Settings ▸ System ▸ Date & time**. Daylight-saving changes still happen on their own.
 - **Optional, to stop the app being closed by accident:** **Settings ▸ Security ▸ App pinning**
   (sometimes called "Screen pinning") locks the tablet to the clock until the pin is removed.
-- After a restart, open Verse Clock from its icon. Placing the icon on the home screen helps.
+- **Always on:** in **Settings ▸ Apps ▸ Default apps ▸ Home app**, choose **Verse Clock**. The
+  clock then opens after a restart and whenever Home is pressed. To reach Android's settings,
+  swipe down from the top edge and tap the gear. Choosing the previous launcher there undoes it.
+  For the screen to stay on even outside the app, turn on **Developer options ▸ Stay awake**
+  (while charging).
 
 ## Settings (tap anywhere on the clock)
 
