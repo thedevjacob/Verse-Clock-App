@@ -88,6 +88,45 @@ test('Picks prefer verses that read well on their own', () => {
   }
 });
 
+test('Verse text is tidied for display', () => {
+  const P = Core.polishVerse;
+  // Quote begun in this verse and continued in the next: closed at the end.
+  assert.strictEqual(P('He said, "Placeholder words,'), 'He said, “Placeholder words…”');
+  // Quote begun in an earlier verse: opened at the start.
+  assert.strictEqual(P('placeholder ending words."'), '“Placeholder ending words.”');
+  // Loose space after an opening quote, and bracketed supplied words.
+  assert.strictEqual(P('" Placeholder [is] here.'), '“Placeholder is here.”');
+  // Mid-sentence start is capitalised; comma, colon or no ending becomes "…".
+  assert.strictEqual(P('and placeholder text:'), 'And placeholder text…');
+  assert.strictEqual(P('placeholder text'), 'Placeholder text…');
+  assert.strictEqual(P('Placeholder text -- more'), 'Placeholder text—more…');
+  // Nested quotes, spaced closing marks, apostrophes.
+  assert.strictEqual(P('He said, "It is written, \'Placeholder.\' "'), 'He said, “It is written, ‘Placeholder.’”');
+  assert.strictEqual(P("The brothers' placeholder isn't here."), 'The brothers’ placeholder isn’t here.');
+  assert.strictEqual(P('"Placeholder words." \' "'), '“Placeholder words.”');
+  // Text that is already whole is left alone apart from curly quotes.
+  assert.strictEqual(P('Placeholder, "quoted."'), 'Placeholder, “quoted.”');
+});
+
+test('Every Septuagint verse tidies to balanced quotes and a proper ending', () => {
+  for (const b of LXX.books) b.chapters.forEach((ch, ci) => ch.forEach((t, vi) => {
+    if (!t) return;
+    const p = Core.polishVerse(t), at = `${b.id} ${ci + 1}:${vi + 1}`;
+    assert.ok(/[.!?…][”’)]*$/.test(p), `${at} ends badly: ${p}`);
+    assert.ok(!/^[“‘(]*[a-z]/.test(p), `${at} starts lower case: ${p}`);
+    assert.ok(!/["'[\]]|[“‘] /.test(p), `${at} has a stray mark: ${p}`);
+    assert.strictEqual((p.match(/“/g) || []).length, (p.match(/”/g) || []).length, `${at}: ${p}`);
+  }));
+});
+
+test('Picks prefer whole sentences and come out tidied', () => {
+  const lib = new Core.Library([{ key: 'LXX', books: LXX.books }]);
+  assert.ok(Core.verseScore({ book: 'PSA', text: 'The Lord is my placeholder for this test.' }) >
+            Core.verseScore({ book: 'PSA', text: 'and the Lord is my placeholder for this test,' }));
+  const x = lib.pick(new Date(2026, 11, 6), 3, 16, {});
+  assert.strictEqual(x.text, Core.polishVerse(x.raw));
+});
+
 test('Extra books are excluded unless enabled', () => {
   const lib = new Core.Library([{ key: 'LXX', books: LXX.books }]);
   const ids = lib.matches(1, 5).map(x => x.book);

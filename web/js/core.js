@@ -127,6 +127,68 @@
       .trim();
   }
 
+  // ------------------------------------------------ display polish
+  // A verse is cut out of running text, so it may start mid-sentence, end on a
+  // comma, or hold only one half of a quotation. polishVerse makes it read as
+  // a whole: curly quotes, the missing half of each quote added, a capital
+  // first letter, and "…" where the sentence carries on into the next verse.
+
+  function polishVerse(raw) {
+    var s = String(raw || '')
+      .replace(/\[([^\]]*)\]/g, '$1')               // supplied words, printed as [it to be so]
+      .replace(/\s*--\s*/g, '—')                    // typed dash
+      .replace(/\s+/g, ' ').trim()
+      .replace(/^(["“‘']) +/, '$1')                 // '" You are' -> '"You are'
+      .replace(/[\s"'“”‘’]+$/, function (m) { return m.replace(/\s+/g, ''); });
+    if (!s) return s;
+    var tailAt = s.search(/["'“”‘’]*$/);            // quote marks after the last word all close
+    var out = s.split(''), stack = [], strays = [];
+    for (var i = 0; i < out.length; i++) {
+      var ch = out[i];
+      if (!/["'“”‘’]/.test(ch)) continue;
+      var kind = /["“”]/.test(ch) ? 'd' : 's';
+      var prev = i ? s.charAt(i - 1) : ' ', next = s.charAt(i + 1);
+      var atEnd = i >= tailAt, opens;
+      if (atEnd) opens = false;
+      else if ((ch === '"' || ch === "'") && prev === ' ' && next === ' ') {
+        // Spaced on both sides: closes the open quote of its kind, else opens one.
+        opens = stack[stack.length - 1] !== kind;
+        if (opens) out[i + 1] = ''; else out[i - 1] = '';
+      } else if (ch === '“' || ch === '‘') opens = true;
+      else if (ch === '"') opens = /[\s(\[—–“‘']/.test(prev) && next !== ' ';
+      else if (ch === "'") opens = /[\s(\[—–"“]/.test(prev) && /[A-Za-z0-9]/.test(next);
+      else opens = false;
+      if (opens) { stack.push(kind); out[i] = kind === 'd' ? '“' : '‘'; continue; }
+      out[i] = kind === 'd' ? '”' : '’';
+      if (kind === 'd') {
+        var at = stack.lastIndexOf('d');
+        if (at >= 0) stack.length = at;              // also closes a single quote left open inside
+        else if (!stack.length) strays.push(i);
+      } else if (/[A-Za-z]/.test(prev) && /[A-Za-z]/.test(next)) {
+        // apostrophe: Lord’s
+      } else if (stack[stack.length - 1] === 's') stack.pop();
+      else if (!stack.length && (atEnd || /[.,!?;:]/.test(prev))) strays.push(i);
+    }
+    // A closing mark with no opener means the quote began in an earlier verse:
+    // add the opener at the start. But if the verse already starts with its own
+    // quote, the strays at the end belong to an outer quotation; drop them
+    // rather than stack three quote marks at the start.
+    var lead = strays.map(function (k) { return out[k] === '”' ? '“' : '‘'; }).reverse().join('');
+    if (lead && /^["“‘']/.test(s) && strays.every(function (k) { return k >= tailAt; })) {
+      strays.forEach(function (k) { out[k] = ''; });
+      lead = '';
+    }
+    s = out.join('').replace(/([”’]) (?=[”’](?:$|[\s.,;:!?…]))/g, '$1');  // ’ ” -> ’”
+    // End: keep any closing quotes, mark a sentence that carries on.
+    var tail = /[”’)]*$/.exec(s)[0], body = s.slice(0, s.length - tail.length);
+    if (/[,;:—–-]$/.test(body)) body = body.replace(/\s*[,;:—–-]$/, '…');
+    else if (/[A-Za-z0-9]$/.test(body)) body += '…';
+    var close = stack.reverse().map(function (q) { return q === 'd' ? '”' : '’'; }).join('');
+    s = lead + body + tail + close;
+    // Start: capitalise a verse that begins mid-sentence ("and Jesse..." -> "And Jesse...").
+    return s.replace(/^([“‘(]*)([a-z])/, function (m, q, c) { return q + c.toUpperCase(); });
+  }
+
   // ---------------------------------------------- NKJV file reader
   // Every format reader produces raw records { book, c, v, text }; book is
   // whatever the file uses (name, abbreviation, USFM id or number). Books are
@@ -513,8 +575,11 @@
 
   /** How well a verse reads on its own. Higher is better; roughly -6..10. */
   function verseScore(x) {
-    var t = x.text || '';
+    var t = x.raw || x.text || '';
     var s = BOOK_WEIGHT[x.book] || 0;
+    // Prefer whole sentences over pieces cut from the middle of one.
+    if (/^["“‘'(]*[a-z]/.test(t)) s -= 1;
+    if (/[,;:—–-]["”’')]*$|[A-Za-z0-9]$/.test(t)) s -= 2;
     s += Math.min(4, countHits(WARM, t));
     if (PERSONAL.test(t)) s += 1;
     s -= Math.min(6, 2 * countHits(COLD, t));
@@ -576,11 +641,14 @@
     var best = -Infinity;
     all.forEach(function (x) { x.score = verseScore(x); if (x.score > best) best = x.score; });
     var top = all.filter(function (x) { return x.score >= best - 1; });
-    var hit = choose(top, seed);
-    if (hit) return hit;
     var self = this;
-    var favs = (opts.favorites || []).map(function (f) { return self.resolveFavorite(f); }).filter(Boolean);
-    return choose(favs, seed + ' fav');
+    var hit = choose(top, seed);
+    if (!hit) {
+      var favs = (opts.favorites || []).map(function (f) { return self.resolveFavorite(f); }).filter(Boolean);
+      hit = choose(favs, seed + ' fav');
+    }
+    if (hit) { hit.raw = hit.text; hit.text = polishVerse(hit.text); }
+    return hit;
   };
 
   var api = {
@@ -594,7 +662,8 @@
     parseReference: parseReference,
     Library: Library,
     hashString: hashString,
-    verseScore: verseScore
+    verseScore: verseScore,
+    polishVerse: polishVerse
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VerseCore = api;
