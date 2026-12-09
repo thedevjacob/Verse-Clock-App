@@ -49,3 +49,6 @@ Keep `com.tblenovo.launcher` (the Lenovo launcher, used if Verse Clock isn't the
 - 8-inch 1280 × 800 screen, 2 GB of memory, 32-bit (`armeabi-v7a`).
 - The light sensor reports low values (a few lux in a lit room). Lenovo's Adaptive brightness is
   tuned for it, which is why the app leaves brightness to Android.
+- **Battery protection mode** (**Battery ▸ Battery protection mode**) keeps the charge between
+  40% and 60% while plugged in, which is easiest on a battery that is never unplugged. Lenovo
+  turns it on by itself after the tablet has been plugged in for a long time.

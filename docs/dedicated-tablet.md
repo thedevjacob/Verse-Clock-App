@@ -18,6 +18,10 @@ Notes:
 - **Brightness:** the app doesn't set brightness itself. Adaptive brightness learns from the
   slider, so nudge it up in a bright room or down in the dark and it remembers.
 - **Keep it plugged in.** The screen stays on, which uses battery.
+- **Battery care:** a battery held at 100% for months ages faster. If the tablet has a charge
+  limit (often under **Battery**, named "battery protection" or "charge limit"), turn it on so
+  it holds around 60–80% while plugged in.
+- **Pop-ups:** **Do Not Disturb** stops notifications from appearing over the clock.
 - **Time:** Android sets its clock from the network. With no Wi-Fi it can drift slowly, so
   connect now and then or check **System ▸ Date & time** every few months.
 - **App pinning** (**Security ▸ App pinning**) is another way to keep the clock in front.

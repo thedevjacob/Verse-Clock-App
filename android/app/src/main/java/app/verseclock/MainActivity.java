@@ -7,12 +7,15 @@ import android.content.pm.ApplicationInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -35,9 +38,19 @@ public class MainActivity extends Activity {
     private static final String ASSET_PREFIX = "file:///android_asset/";
     private static final int PICK_FILE = 1;
 
+    private static final long READY_TIMEOUT_MS = 30_000;
+    private static final int MAX_RETRIES = 3;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private long lastBackPress;
+    private int retries;
+
+    /** If the page has not said it is ready in time (a blank screen), start it again. */
+    private final Runnable readyWatchdog = () -> {
+        if (retries++ < MAX_RETRIES) recreateWebView();
+    };
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -49,6 +62,24 @@ public class MainActivity extends Activity {
             WebView.setWebContentsDebuggingEnabled(true);
         }
 
+        createWebView();
+    }
+
+    /**
+     * The clock runs for weeks at a time. If Android ever stops the page's
+     * renderer, or the page fails to start, a fresh WebView replaces the old one
+     * instead of leaving the screen blank.
+     */
+    private void recreateWebView() {
+        if (web != null) {
+            web.destroy();
+            web = null;
+        }
+        createWebView();
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    private void createWebView() {
         web = new WebView(this);
         web.setBackgroundColor(0xFFF3E6CC);
         setContentView(web);
@@ -80,6 +111,12 @@ public class MainActivity extends Activity {
                 return new WebResourceResponse("text/plain", "utf-8", 403, "Offline", null,
                         new ByteArrayInputStream(new byte[0]));
             }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view == web) main.post(MainActivity.this::recreateWebView);
+                return true;   // handled: keep the app running
+            }
         });
 
         web.setWebChromeClient(new WebChromeClient() {
@@ -101,6 +138,8 @@ public class MainActivity extends Activity {
             }
         });
 
+        main.removeCallbacks(readyWatchdog);
+        main.postDelayed(readyWatchdog, READY_TIMEOUT_MS);
         web.loadUrl(START_URL);
     }
 
@@ -151,6 +190,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacksAndMessages(null);
         if (web != null) web.destroy();
         super.onDestroy();
     }
@@ -181,6 +221,15 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean isApp() {
             return true;
+        }
+
+        /** The page calls this once the clock is on screen. */
+        @JavascriptInterface
+        public void ready() {
+            main.post(() -> {
+                main.removeCallbacks(readyWatchdog);
+                retries = 0;
+            });
         }
     }
 }

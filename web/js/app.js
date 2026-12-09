@@ -8,6 +8,7 @@
   var SETTINGS_KEY = 'verseclock.settings.v2';
   var NKJV_KEY = 'verseclock.nkjv.v1';
   var SHEET_IDLE_MS = 3 * 60 * 1000;               // settings close themselves after 3 idle minutes
+  var SHEET_OPEN_MS = 450;                         // the sheet's slide-in, in clock.css
 
   var DEFAULT_FAVORITES = [
     'Psalm 22:1', 'Psalm 22:4', 'Psalm 26:1', 'Psalm 33:9', 'Psalm 45:11', 'Psalm 90:2',
@@ -166,21 +167,32 @@
 
   var VERSE_MAX = { verse: 10.5, twoup: 7.6, elegant: 7.4, simple: 4.6, corner: 6, caption: 6.2 };   // largest verse size, % of the clock's height
 
-  /* Make the verse as large as fits its space. */
-  function fitStage(stage) {
+  /* Make the verse as large as fits its space. Results are cached: the color
+     previews in Settings share the clock's style and text, so they reuse its size. */
+  var fitCache = {};
+  var fitCacheSize = 0;
+  function fitStage(stage, w, h100) {
     var box = stage.querySelector('.s-verse-box'), p = stage.querySelector('.s-verse');
-    if (!p.textContent || !box.clientHeight) return;
+    if (!p.textContent) return;
     var styleId = (/style-(\w+)/.exec(stage.className) || [])[1];
-    var h = stage.clientHeight / 100;
-    var lo = 2 * h, hi = (VERSE_MAX[styleId] || 8) * h * settings.scale, best = lo;
-    for (var i = 0; i < 13; i++) {
-      var mid = (lo + hi) / 2;
+    // The key uses the stage's known size, so a cache hit needs no layout at all.
+    var key = [styleId, settings.scale, w, h100, p.textContent].join('|');
+    if (fitCache[key]) { p.style.fontSize = fitCache[key] + 'px'; return; }
+    if (!box.clientHeight) return;
+    var h = h100 / 100;
+    // Whole pixels, so a handful of tries is enough.
+    var lo = Math.floor(2 * h), hi = Math.ceil((VERSE_MAX[styleId] || 8) * h * settings.scale) + 1;
+    while (hi - lo > 1) {
+      var mid = (lo + hi) >> 1;
       p.style.fontSize = mid + 'px';
-      if (p.scrollHeight <= box.clientHeight && p.scrollWidth <= box.clientWidth) { best = mid; lo = mid; }
-      else hi = mid;
+      if (p.scrollHeight <= box.clientHeight && p.scrollWidth <= box.clientWidth) lo = mid; else hi = mid;
     }
-    p.style.fontSize = Math.floor(best) + 'px';
+    p.style.fontSize = lo + 'px';
+    if (++fitCacheSize > 300) { fitCache = {}; fitCacheSize = 0; }   // a day's worth of minutes is plenty
+    fitCache[key] = lo;
   }
+
+  function fitMain() { fitStage(mainStage, mainStage.clientWidth, mainStage.clientHeight); }
 
   function activeColor(st) { return st.evening ? settings.eveningColor : settings.dayColor; }
 
@@ -197,7 +209,7 @@
 
     var swap = function () {
       fillStage(mainStage, st, settings.style, activeColor(st));
-      fitStage(mainStage);
+      fitMain();
       mainStage.classList.remove('changing');
     };
     if (first || force) { swap(); }
@@ -221,7 +233,7 @@
     back.hidden = false;
     void back.offsetWidth;                    // start the transition from the hidden state
     back.classList.add('open');
-    buildTiles();
+    buildTiles(SHEET_OPEN_MS);         // draw previews once the sheet has finished sliding in
     poke();
   }
 
@@ -231,8 +243,9 @@
     clearTimeout(sheetTimer);
     back.classList.remove('open');
     saveSettings();
+    if (tileObserver) tileObserver.disconnect();
     setTimeout(function () { back.hidden = true; $('style-grid').innerHTML = $('day-grid').innerHTML = $('evening-grid').innerHTML = ''; }, 450);
-    render(true);
+    render(false);                     // changes were drawn as they were made
   }
 
   function poke() {
@@ -259,13 +272,14 @@
     btn.addEventListener('click', onPick);
     btn._paint = function () {
       fillStage(stage, current, styleId(), colorId());
-      fitStage(stage);
+      fitStage(stage, 1280, 800);
       stage.style.transform = 'scale(' + frame.clientWidth / 1280 + ')';
     };
     return btn;
   }
 
-  function buildTiles() {
+  function buildTiles(delayMs) {
+    if ($('sheet-backdrop').hidden) return;     // previews are only drawn while Settings is open
     var st = current;
     var groups = [
       ['style-grid', Looks.styles, function (s) { return [function () { return s.id; }, function () { return activeColor(st); }, settings.style === s.id, function () { settings.style = s.id; }]; }],
@@ -288,12 +302,30 @@
         tiles.push(tile);
       });
     });
-    // Paint after layout, a few per frame so the sheet animation stays smooth.
-    var i = 0;
-    (function paintSome() {
-      for (var n = 0; n < 4 && i < tiles.length; n++, i++) tiles[i]._paint();
-      if (i < tiles.length) requestAnimationFrame(paintSome);
-    })();
+    // Paint a preview only when it scrolls into view, a couple per frame, so
+    // opening and scrolling Settings stay smooth.
+    if (tileObserver) tileObserver.disconnect();
+    var build = ++tileBuild;
+    if (delayMs) { setTimeout(function () { if (build === tileBuild) observeTiles(tiles); }, delayMs); }
+    else observeTiles(tiles);
+  }
+  var tileObserver = null, tileBuild = 0;
+
+  function observeTiles(tiles) {
+    if (!('IntersectionObserver' in window)) { tiles.forEach(function (t) { t._paint(); }); return; }
+    var queue = [], pumping = false;
+    var pump = function () {
+      for (var n = 0; n < 2 && queue.length; n++) { var t = queue.shift(); if (t.isConnected) t._paint(); }
+      pumping = queue.length > 0;
+      if (pumping) requestAnimationFrame(pump);
+    };
+    tileObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { tileObserver.unobserve(e.target); queue.push(e.target); }
+      });
+      if (!pumping && queue.length) { pumping = true; requestAnimationFrame(pump); }
+    }, { root: document.querySelector('.sheet'), rootMargin: '300px 0px' });
+    tiles.forEach(function (t) { tileObserver.observe(t); });
   }
 
   function syncSettingsUI() {
@@ -522,7 +554,7 @@
     $('clock').addEventListener('click', openSheet);
 
     window.addEventListener('resize', function () {
-      fitStage(mainStage);
+      fitMain();
       if (!$('sheet-backdrop').hidden) buildTiles();
     });
     document.addEventListener('visibilitychange', function () {
@@ -537,6 +569,7 @@
 
     var start = function () {
       render(true);
+      if (Android && Android.ready) { try { Android.ready(); } catch (e) { /* older app */ } }
       scheduleTick();
       setInterval(function () { render(false); }, 15000);   // catches sleep/wake and clock changes
       requestWakeLock();
