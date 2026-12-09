@@ -8,6 +8,8 @@
   var SETTINGS_KEY = 'verseclock.settings.v2';
   var NKJV_KEY = 'verseclock.nkjv.v1';
   var SHEET_IDLE_MS = 3 * 60 * 1000;               // settings close themselves after 3 idle minutes
+  var CONTEXT_IDLE_MS = 90 * 1000;                 // the read-around view closes itself
+  var HOLD_MS = 700;                               // how long to hold a verse to save it
   var SHEET_OPEN_MS = 450;                         // the sheet's slide-in, in clock.css
 
   var DEFAULT_FAVORITES = [
@@ -39,6 +41,7 @@
     WEB: 'World English Bible'
   };
 
+  var SPECIAL_DAYS = window.SPECIAL_DAYS || [];   // optional, private: data/special-days.js
   var settings = loadSettings();
   var nkjv = null;         // { books, verseCount, source: 'bundled' | 'imported', name }
   var ntKey = 'KJV';       // the New Testament actually in use
@@ -122,10 +125,14 @@
   function computeState() {
     var now = new Date();
     if (preview && Date.now() > preview.until) { preview = null; updatePreviewUI(); }
+    var day = preview && preview.date ? preview.date : now;      // "Try a day" in Settings
     var h24 = preview ? preview.h : now.getHours();
     var m = preview ? preview.m : now.getMinutes();
+    var specials = Core.specialsOn(SPECIAL_DAYS, day);
+    var specialRefs = Core.specialVerses(specials);
     var shownHour = settings.hour24 ? h24 : (h24 % 12 || 12);
-    var verse = library.pick(now, shownHour, m, { includeExtraBooks: settings.includeExtraBooks, favorites: favoriteList() });
+    var verse = library.pick(day, shownHour, m, { includeExtraBooks: settings.includeExtraBooks,
+                                                    favorites: specialRefs.length ? specialRefs : favoriteList() });
     var ref = null;
     if (verse) {
       var c = verse.displayC || verse.c;
@@ -135,12 +142,13 @@
       };
     }
     return {
-      now: now,
+      now: day,
+      greeting: specials.length ? Core.greetingFor(specials, day) : '',
       h24: h24,
       m: m,
       timeText: settings.hour24 ? pad(h24) + ':' + pad(m) : shownHour + ':' + pad(m),
       ampm: settings.hour24 || !settings.showAmPm ? '' : (h24 < 12 ? 'AM' : 'PM'),
-      dateText: now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
+      dateText: day.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
       evening: isEvening(h24, m),
       verse: verse,
       ref: ref
@@ -155,7 +163,8 @@
 
   function fillStage(stage, st, styleId, colorId) {
     var fav = !st.verse || st.verse.favorite;
-    stage.className = 'stage style-' + styleId + ' color-' + colorId + (fav ? ' is-fav' : '');
+    stage.className = 'stage style-' + styleId + ' color-' + colorId + (fav ? ' is-fav' : '') + (st.greeting ? ' has-greet' : '');
+    stage.querySelector('.s-greet').textContent = st.greeting;
     stage.style.setProperty('--scale', settings.scale);
     stage.querySelector('.s-hm').textContent = st.timeText;
     stage.querySelector('.s-ampm').textContent = st.ampm;
@@ -176,7 +185,7 @@
     if (!p.textContent) return;
     var styleId = (/style-(\w+)/.exec(stage.className) || [])[1];
     // The key uses the stage's known size, so a cache hit needs no layout at all.
-    var key = [styleId, settings.scale, w, h100, p.textContent].join('|');
+    var key = [styleId, settings.scale, w, h100, /has-greet/.test(stage.className), p.textContent].join('|');
     if (fitCache[key]) { p.style.fontSize = fitCache[key] + 'px'; return; }
     if (!box.clientHeight) return;
     var h = h100 / 100;
@@ -194,11 +203,18 @@
 
   function fitMain() { fitStage(mainStage, mainStage.clientWidth, mainStage.clientHeight); }
 
+  /* Settings as they affect the picture. The favorites list only matters while a favorite is shown. */
+  function settingsKey(st) {
+    var copy = {};
+    Object.keys(settings).forEach(function (k) { if (k !== 'favorites') copy[k] = settings[k]; });
+    return JSON.stringify(copy) + (st.verse && st.verse.favorite ? settings.favorites : '');
+  }
+
   function activeColor(st) { return st.evening ? settings.eveningColor : settings.dayColor; }
 
   function render(force) {
     var st = computeState();
-    var key = [st.now.toDateString(), st.h24, st.m, st.evening, JSON.stringify(settings), ntKey,
+    var key = [st.now.toDateString(), st.h24, st.m, st.evening, settingsKey(st), ntKey,
                nkjv ? nkjv.verseCount : 0].join('|');
     if (!force && key === lastKey) return;
     var first = !lastKey;
@@ -457,10 +473,12 @@
     var banner = $('preview-banner');
     if (preview) {
       banner.hidden = false;
-      banner.textContent = 'Preview ' + pad(preview.h) + ':' + pad(preview.m) + ' — back to the real time in a minute';
+      banner.textContent = 'Preview ' + (preview.date ? preview.date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) + ' ' : '') +
+        pad(preview.h) + ':' + pad(preview.m) + ' — back to the real time in a minute';
     } else {
       banner.hidden = true;
       if ($('preview-time')) $('preview-time').value = '';
+      if ($('preview-date')) $('preview-date').value = '';
     }
   }
 
@@ -489,13 +507,19 @@
     $('evening-start').addEventListener('change', function () { if (this.value) { settings.eveningStart = this.value; changed(); } });
     $('evening-end').addEventListener('change', function () { if (this.value) { settings.eveningEnd = this.value; changed(); } });
     $('favorites').addEventListener('input', function () { settings.favorites = this.value; saveSettings(); updateFavoritesStatus(); });
-    $('preview-time').addEventListener('change', function () {
-      if (!this.value) return;
-      var p = this.value.split(':');
-      preview = { h: +p[0], m: +p[1], until: Date.now() + 75 * 1000 };
+    // "Try a time" / "Try a day": show how the clock looks at another moment, for a minute.
+    var startPreview = function () {
+      var t = $('preview-time').value, d = $('preview-date').value;
+      if (!t && !d) { preview = null; updatePreviewUI(); render(true); buildTiles(); return; }
+      var now = new Date(), p = t ? t.split(':') : [now.getHours(), now.getMinutes()], q = d.split('-');
+      preview = { h: +p[0], m: +p[1], until: Date.now() + 75 * 1000,
+                  date: d ? new Date(+q[0], +q[1] - 1, +q[2], +p[0], +p[1]) : null };
       updatePreviewUI(); render(true); buildTiles();
-    });
+    };
+    $('preview-time').addEventListener('change', startPreview);
+    $('preview-date').addEventListener('change', startPreview);
     $('preview-clear').addEventListener('click', function () { preview = null; updatePreviewUI(); render(true); buildTiles(); });
+    $('ctx-settings').addEventListener('click', function (ev) { ev.stopPropagation(); closeContext(); openSheet(); });
     $('nkjv-import').addEventListener('click', function () { $('nkjv-file').value = ''; $('nkjv-file').click(); });
     $('nkjv-file').addEventListener('change', function () { if (this.files && this.files[0]) importNkjv(this.files[0]); });
     $('nkjv-remove').addEventListener('click', function () {
@@ -512,6 +536,103 @@
     });
     $('settings-done').addEventListener('click', closeSheet);
     $('sheet-backdrop').addEventListener('click', function (ev) { if (ev.target === this) closeSheet(); });
+  }
+
+  // ------------------------------------------------- tap, hold and read around
+
+  /* Tap the verse: read the verses around it. Hold it: keep it as a favorite.
+     Tap the time or anywhere else: Settings. */
+  function bindClockTouch() {
+    var clock = $('clock'), timer = null, held = false, sx = 0, sy = 0, block = null;
+    var inVerse = function (el) { return el && el.closest && el.closest('.s-verse-block'); };
+    var cancel = function () {
+      clearTimeout(timer); timer = null;
+      if (block) block.classList.remove('pressing');
+      block = null;
+    };
+    clock.addEventListener('pointerdown', function (ev) {
+      held = false;
+      block = inVerse(ev.target);
+      if (!block || !current || !current.verse) { block = null; return; }
+      sx = ev.clientX; sy = ev.clientY;
+      block.classList.add('pressing');
+      timer = setTimeout(function () { held = true; cancel(); saveFavorite(); }, HOLD_MS);
+    });
+    clock.addEventListener('pointermove', function (ev) {
+      if (timer && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 14) cancel();
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { clock.addEventListener(n, cancel); });
+    clock.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+    clock.addEventListener('click', function (ev) {
+      if (held) { held = false; return; }                      // the press was a hold, not a tap
+      if (inVerse(ev.target) && current && current.verse) openContext(); else openSheet();
+    });
+  }
+
+  var toastTimer = null;
+  function toast(text) {
+    var el = $('toast');
+    el.textContent = text;
+    el.hidden = false;
+    void el.offsetWidth;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove('show');
+      setTimeout(function () { el.hidden = true; }, 400);
+    }, 2600);
+  }
+
+  function saveFavorite() {
+    var v = current && current.verse;
+    if (!v) return;
+    var text = current.ref.book + ' ' + current.ref.nums;
+    var mine = Core.parseReference(text);
+    var dup = favoriteList().some(function (f) {
+      var r = Core.parseReference(f);
+      return r && mine && r.book === mine.book && r.c === mine.c && r.v === mine.v && r.vEnd === mine.vEnd;
+    });
+    if (dup) { toast('Already in your favorites'); return; }
+    if (!mine || !library.resolveFavorite(text)) { toast('That verse can’t be saved'); return; }
+    settings.favorites = settings.favorites.replace(/\s+$/, '') + '\n' + text;
+    saveSettings();
+    toast('Saved to your favorites: ' + text);
+  }
+
+  var ctxTimer = null;
+  function armContextTimer() { clearTimeout(ctxTimer); ctxTimer = setTimeout(closeContext, CONTEXT_IDLE_MS); }
+
+  function openContext() {
+    var v = current && current.verse;
+    if (!v) return;
+    var rows = library.context(v, 3, 3);
+    if (!rows.length) return;
+    var el = $('ctx'), body = $('ctx-body');
+    el.className = 'ctx color-' + activeColor(current);
+    $('ctx-ref').textContent = current.ref.book + ' ' + current.ref.nums + ' · ' + trName(v.tr);
+    body.innerHTML = '';
+    var p = document.createElement('p');
+    rows.forEach(function (r) {
+      var sup = document.createElement('sup'); sup.textContent = r.n;
+      var span = document.createElement('span'); span.textContent = r.text + ' ';
+      if (r.on) span.className = 'on';
+      p.appendChild(sup); p.appendChild(span);
+    });
+    body.appendChild(p);
+    el.hidden = false;
+    void el.offsetWidth;
+    el.classList.add('open');
+    var on = body.querySelector('.on');
+    if (on) body.scrollTop = Math.max(0, on.offsetTop - body.clientHeight / 3);
+    armContextTimer();
+  }
+
+  function closeContext() {
+    var el = $('ctx');
+    if (el.hidden) return;
+    clearTimeout(ctxTimer);
+    el.classList.remove('open');
+    setTimeout(function () { if (!el.classList.contains('open')) el.hidden = true; }, 300);
   }
 
   // ------------------------------------------------------- screen wake lock
@@ -550,8 +671,9 @@
     buildLibrary();
     bindSettings();
 
-    // Tap anywhere on the clock to open Settings.
-    $('clock').addEventListener('click', openSheet);
+    bindClockTouch();
+    $('ctx').addEventListener('click', closeContext);
+    $('ctx-body').addEventListener('scroll', function () { armContextTimer(); });
 
     window.addEventListener('resize', function () {
       fitMain();
@@ -562,6 +684,7 @@
     });
     window.verseClockOnResume = function () { render(true); };
     window.verseClockBack = function () {
+      if (!$('ctx').hidden) { closeContext(); return true; }
       if ($('sheet-backdrop').hidden) return false;
       closeSheet();
       return true;

@@ -31,3 +31,6 @@ Thumbs.db
 
 # Your own Bible files (e.g. private/NKJV.xml) stay on your machine.
 private/
+
+# Private: birthdays and other special days (see docs/special-days.md).
+web/data/special-days.js

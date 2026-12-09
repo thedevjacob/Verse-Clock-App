@@ -46,6 +46,12 @@ def main() -> None:
         nkjv_tag = script_tag(nkjv_file.read_text(encoding="utf-8"), "nkjv").replace("<script ", "<script data-nkjv ", 1)
     html = html.replace('<script src="data/nkjv-nt.js" onerror="this.remove()"></script>', nkjv_tag)
 
+    # Special days are private; they travel only with the private (NKJV) build.
+    days_tag = '<script src="data/special-days.js" onerror="this.remove()"></script>'
+    days_file = WEB / "data/special-days.js"
+    html = html.replace(days_tag, script_tag(days_file.read_text(encoding="utf-8"), "days")
+                        if with_nkjv and days_file.exists() else "")
+
     for src, role in [("data/brenton-ot.js", "data"), ("data/kjv-nt.js", "data"), ("data/web-nt.js", "data"),
                       ("js/core.js", "core"), ("js/looks.js", "looks"), ("js/app.js", "app")]:
         tag = f'<script src="{src}"></script>'

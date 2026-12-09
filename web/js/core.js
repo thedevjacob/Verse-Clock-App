@@ -189,6 +189,68 @@
     return s.replace(/^([“‘(]*)([a-z])/, function (m, q, c) { return q + c.toUpperCase(); });
   }
 
+
+  /** Light tidy for verses shown in running text: curly quotes and no [brackets], nothing added. */
+  function softVerse(raw) {
+    var s = String(raw || '').replace(/\[([^\]]*)\]/g, '$1').replace(/\s*--\s*/g, '—').replace(/\s+/g, ' ').trim();
+    return s.replace(/"/g, function (m, i) {
+      var prev = i ? s.charAt(i - 1) : ' ';
+      return /[\s(\[—–‘]/.test(prev) ? '“' : '”';
+    }).replace(/'/g, function (m, i) {
+      var prev = i ? s.charAt(i - 1) : ' ', next = s.charAt(i + 1);
+      return /[\s(\[—–“]/.test(prev) && /[A-Za-z0-9]/.test(next) ? '‘' : '’';
+    });
+  }
+
+  // ------------------------------------------------ special days
+  // A list like [{ month: 2, day: 3, kind: 'birthday', name: 'Ann' }] (the
+  // app loads it from the optional, private data/special-days.js). A match
+  // puts a greeting on the clock and its own verses at the top of each hour.
+
+  var BIRTHDAY_VERSES = ['Numbers 6:24-26', 'Philippians 1:3', '3 John 1:2', 'Romans 15:13'];
+
+  function ordinal(n) {
+    var r = n % 100, s = ['th', 'st', 'nd', 'rd'];
+    return n + (s[(r - 20) % 10] || s[r] || s[0]);
+  }
+
+  function specialsOn(list, date) {
+    return (Array.isArray(list) ? list : []).filter(function (e) {
+      return e && +e.month === date.getMonth() + 1 && +e.day === date.getDate();
+    });
+  }
+
+  /** The line shown at the top of the clock: "Happy Birthday, Ann & Bob". */
+  function greetingFor(entries, date) {
+    var birthdays = [], parts = [];
+    entries.forEach(function (e) {
+      var name = String(e.name || '').trim();
+      var age = e.age && +e.year ? date.getFullYear() - +e.year : 0;
+      if (e.message) parts.push(String(e.message));
+      else if (!e.kind || e.kind === 'birthday') birthdays.push({ name: name, age: age });
+      else if (e.kind === 'anniversary') parts.push('Happy Anniversary' + (name ? ', ' + name : ''));
+      else if (name) parts.push(name);
+    });
+    if (birthdays.length) {
+      var one = birthdays.length === 1 && birthdays[0].age > 0;
+      var names = birthdays.map(function (b) { return b.name; }).filter(Boolean).join(' & ');
+      parts.unshift('Happy ' + (one ? ordinal(birthdays[0].age) + ' ' : '') + 'Birthday' + (names ? ', ' + names : ''));
+    }
+    return parts.join('  ·  ');
+  }
+
+  /** Verse references for the day: the entries' own, else blessings for a birthday. */
+  function specialVerses(entries) {
+    var out = [];
+    entries.forEach(function (e) {
+      var v = e.verses || e.verse;
+      if (typeof v === 'string') v = v.split(/\n|;/);
+      (v || []).forEach(function (r) { r = String(r).trim(); if (r && out.indexOf(r) < 0) out.push(r); });
+    });
+    if (!out.length && entries.some(function (e) { return !e.kind || e.kind === 'birthday'; })) out = BIRTHDAY_VERSES.slice();
+    return out;
+  }
+
   // ---------------------------------------------- NKJV file reader
   // Every format reader produces raw records { book, c, v, text }; book is
   // whatever the file uses (name, abbreviation, USFM id or number). Books are
@@ -627,6 +689,19 @@
              displayC: r.displayC };
   };
 
+
+  /** The verses around a picked one: [{ n, text, on }], `before`/`after` verses either side. */
+  Library.prototype.context = function (verse, before, after) {
+    var t = this.byKey[verse.tr], b = t && t.map[verse.book];
+    var ch = b && b.chapters[verse.c - 1];
+    if (!ch) return [];
+    var first = verse.v, last = verse.vEnd || verse.v, out = [];
+    for (var n = Math.max(1, first - before); n <= Math.min(ch.length, last + after); n++) {
+      if (ch[n - 1]) out.push({ n: n, text: softVerse(ch[n - 1]), on: n >= first && n <= last });
+    }
+    return out;
+  };
+
   /**
    * The verse for a moment. hour is the displayed hour (1-12 or 0-23).
    * Returns { tr, book, c, v, text, favorite } or null.
@@ -663,7 +738,11 @@
     Library: Library,
     hashString: hashString,
     verseScore: verseScore,
-    polishVerse: polishVerse
+    polishVerse: polishVerse,
+    softVerse: softVerse,
+    specialsOn: specialsOn,
+    greetingFor: greetingFor,
+    specialVerses: specialVerses
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VerseCore = api;

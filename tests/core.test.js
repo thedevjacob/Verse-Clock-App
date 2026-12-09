@@ -127,6 +127,44 @@ test('Picks prefer whole sentences and come out tidied', () => {
   assert.strictEqual(x.text, Core.polishVerse(x.raw));
 });
 
+
+test('Special days: greeting, verses and matching', () => {
+  const list = [
+    { kind: 'birthday', name: 'Ann', month: 2, day: 3, year: 1975 },
+    { kind: 'birthday', name: 'Ben', month: 2, day: 3, year: 1990, age: true },
+    { kind: 'anniversary', name: 'Ann & Ben', month: 6, day: 21 },
+    { message: 'Merry Christmas', month: 12, day: 25, verses: ['Luke 2:11', 'John 3:16'] },
+  ];
+  const on = (m, d) => Core.specialsOn(list, new Date(2027, m - 1, d));
+  assert.strictEqual(on(2, 4).length, 0);
+  assert.strictEqual(Core.greetingFor(on(2, 3), new Date(2027, 1, 3)), 'Happy Birthday, Ann & Ben');
+  assert.strictEqual(Core.greetingFor([list[1]], new Date(2027, 1, 3)), 'Happy 37th Birthday, Ben');
+  assert.strictEqual(Core.greetingFor(on(6, 21), new Date(2027, 5, 21)), 'Happy Anniversary, Ann & Ben');
+  assert.strictEqual(Core.greetingFor(on(12, 25), new Date(2027, 11, 25)), 'Merry Christmas');
+  assert.deepStrictEqual(Core.specialVerses(on(12, 25)), ['Luke 2:11', 'John 3:16']);
+  const blessings = Core.specialVerses(on(2, 3));
+  assert.ok(blessings.length >= 3);
+  assert.deepStrictEqual(Core.specialsOn(undefined, new Date()), []);
+  // The built-in blessings all exist in the bundled King James text.
+  const kjv = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/data/kjv-nt.js'), 'utf8'), kjv);
+  const nt = kjv.window.NT_BUILTIN.KJV.books;
+  const lib = new Core.Library([{ key: 'NT', books: Core.NT_BOOKS.filter(b => nt[b[0]])
+    .map(b => ({ id: b[0], name: b[1], extra: false, chapters: nt[b[0]] })) }, { key: 'LXX', books: LXX.books }]);
+  blessings.forEach(r => assert.ok(lib.resolveFavorite(r), r + ' resolves'));
+});
+
+test('Read-around returns neighbouring verses and a saved favorite resolves', () => {
+  const lib = new Core.Library([{ key: 'LXX', books: LXX.books }]);
+  const hit = lib.pick(new Date(2027, 0, 5), 5, 7, {});
+  const rows = lib.context(hit, 3, 3);
+  assert.ok(rows.length >= 2 && rows.some(r => r.on));
+  assert.ok(rows.every((r, i) => !i || r.n === rows[i - 1].n + 1));
+  assert.ok(!/\[|\]/.test(rows.map(r => r.text).join(' ')));
+  const ref = lib.bookName('LXX', hit.book) + ' ' + hit.c + ':' + hit.v;
+  assert.ok(lib.resolveFavorite(ref), 'saved reference resolves: ' + ref);
+});
+
 test('Extra books are excluded unless enabled', () => {
   const lib = new Core.Library([{ key: 'LXX', books: LXX.books }]);
   const ids = lib.matches(1, 5).map(x => x.book);

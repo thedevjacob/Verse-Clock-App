@@ -9,7 +9,8 @@ internet permission.
   included).
 - **New Testament:** *King James Version* or *World English Bible*, built in. The NKJV can be
   added from your own file ([optional](docs/nkjv.md)).
-- **10 styles and 19 color themes**, with live previews. Tap anywhere on the clock for Settings.
+- **10 styles and 19 color themes**, with live previews. Tap the time for Settings, tap the verse to
+  read the verses around it, and hold the verse to keep it as a favorite.
 
 ## Install
 
@@ -58,6 +59,9 @@ Settings are stored on the device.
 ## Optional
 
 - **[Add the NKJV](docs/nkjv.md)** from your own copy. It is never stored in this repository.
+- **[Special days](docs/special-days.md):** a greeting and a chosen verse on birthdays and other dates,
+  from a private file that is never committed.
+- **[Update over Wi-Fi](docs/updating-over-wifi.md):** install new versions without a cable.
 - **[Run it on a dedicated tablet](docs/dedicated-tablet.md):** open the clock after a restart,
   keep the screen on, no lock screen, adaptive brightness, removing preinstalled apps.
 - **Device notes:** [Lenovo Tab M8 (4th Gen)](docs/devices/lenovo-tab-m8.md).
