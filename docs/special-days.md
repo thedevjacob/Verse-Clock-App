@@ -22,6 +22,7 @@ window.SPECIAL_DAYS = [
 |---|---|
 | `month`, `day` | The date (month 1–12). Required. |
 | `kind` | `'birthday'` (the default) or `'anniversary'`. Leave it out when you give a `message`. |
+| `emoji` | A small emoji either side of the greeting (🎉 for birthdays, 💝 for anniversaries). `emoji: ''` for none. |
 | `name` | Who it is for: "Happy Birthday, Ann". Two birthdays on one day read "Ann & Ben". |
 | `year` and `age: true` | Birth year; with `age: true` the greeting reads "Happy 55th Birthday, Ann". |
 | `message` | Your own greeting, used instead of the standard one. |

@@ -110,5 +110,4 @@ Code: MIT (see `LICENSE`). The Updated Brenton English Septuagint is public doma
 updates by Adam Boyd, CC0). The KJV (eBible `eng-kjv2006`) and World English Bible (`engwebp`)
 are public domain, from eBible.org. Fonts: SIL Open Font License (`web/fonts/OFL-*.txt`).
 
-NKJV: Scripture taken from the New King James Version®. Copyright © 1982 by Thomas Nelson. Used
-by permission. All rights reserved. The NKJV text is not part of this project.
+The NKJV text is not part of this project.

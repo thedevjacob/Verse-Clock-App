@@ -141,6 +141,9 @@ test('Special days: greeting, verses and matching', () => {
   assert.strictEqual(Core.greetingFor([list[1]], new Date(2027, 1, 3)), 'Happy 37th Birthday, Ben');
   assert.strictEqual(Core.greetingFor(on(6, 21), new Date(2027, 5, 21)), 'Happy Anniversary, Ann & Ben');
   assert.strictEqual(Core.greetingFor(on(12, 25), new Date(2027, 11, 25)), 'Merry Christmas');
+  assert.strictEqual(Core.greetingEmoji(on(2, 3)), '\uD83C\uDF89');
+  assert.strictEqual(Core.greetingEmoji(on(6, 21)), '\uD83D\uDC9D');
+  assert.strictEqual(Core.greetingEmoji([{ emoji: '' }, { emoji: 'X' }]), 'X');
   assert.deepStrictEqual(Core.specialVerses(on(12, 25)), ['Luke 2:11', 'John 3:16']);
   const blessings = Core.specialVerses(on(2, 3));
   assert.ok(blessings.length >= 3);

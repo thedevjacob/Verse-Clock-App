@@ -239,6 +239,17 @@
     return parts.join('  ·  ');
   }
 
+  /** A small emoji either side of the greeting: the entry's own `emoji`, else by kind. */
+  function greetingEmoji(entries) {
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      if (e.emoji) return String(e.emoji);
+      if (e.emoji === '') continue;
+      return e.kind === 'anniversary' ? '\uD83D\uDC9D' : '\uD83C\uDF89';   // gift heart, party popper
+    }
+    return '';
+  }
+
   /** Verse references for the day: the entries' own, else blessings for a birthday. */
   function specialVerses(entries) {
     var out = [];
@@ -742,6 +753,7 @@
     softVerse: softVerse,
     specialsOn: specialsOn,
     greetingFor: greetingFor,
+    greetingEmoji: greetingEmoji,
     specialVerses: specialVerses
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

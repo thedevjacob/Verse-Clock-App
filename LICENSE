@@ -27,6 +27,4 @@ Scripture texts are not covered by this license:
   Bible, public domain, from eBible.org.
 - web/fonts/: Inter, EB Garamond, Lora, Fraunces, Cinzel, SIL Open Font License 1.1
   (license texts alongside the fonts).
-- The NKJV is not included in this repository. Scripture taken from the New King
-  James Version(R). Copyright (c) 1982 by Thomas Nelson. Used by permission.
-  All rights reserved.
+- The NKJV is not included in this repository.

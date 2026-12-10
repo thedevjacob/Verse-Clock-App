@@ -516,16 +516,14 @@ textarea {
   flex: 1 1 auto;
   min-height: 0;
   margin-top: 2vh;
-  overflow-y: auto;
-  scrollbar-width: none;
-  overscroll-behavior: contain;
+  overflow: hidden;                /* nothing is cut off: fewer verses are shown instead */
 }
-.ctx-body::-webkit-scrollbar { display: none; }
 .ctx-body p {
   margin: 0;
   font: 4vh/1.5 "Lora", Georgia, serif;
   color: var(--soft);
 }
+.ctx-body .gap { color: var(--accent); }
 .ctx-body .on { color: var(--ink); font-weight: 600; }
 .ctx-body sup { font: 600 0.5em "Inter", sans-serif; color: var(--accent); margin-right: 0.3em; }
 .ctx-foot {

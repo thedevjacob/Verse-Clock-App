@@ -143,7 +143,7 @@
     }
     return {
       now: day,
-      greeting: specials.length ? Core.greetingFor(specials, day) : '',
+      greeting: specials.length ? (function (g, e) { return e ? e + '\u2002' + g + '\u2002' + e : g; })(Core.greetingFor(specials, day), Core.greetingEmoji(specials)) : '',
       h24: h24,
       m: m,
       timeText: settings.hour24 ? pad(h24) + ':' + pad(m) : shownHour + ':' + pad(m),
@@ -602,28 +602,48 @@
   var ctxTimer = null;
   function armContextTimer() { clearTimeout(ctxTimer); ctxTimer = setTimeout(closeContext, CONTEXT_IDLE_MS); }
 
-  function openContext() {
-    var v = current && current.verse;
-    if (!v) return;
-    var rows = library.context(v, 3, 3);
-    if (!rows.length) return;
-    var el = $('ctx'), body = $('ctx-body');
-    el.className = 'ctx color-' + activeColor(current);
-    $('ctx-ref').textContent = current.ref.book + ' ' + current.ref.nums + ' · ' + trName(v.tr);
+  /* Show the verse with up to two verses either side. Fewer are shown until the
+     whole thing fits without scrolling, with "…" where verses were left out. */
+  var CONTEXT_TRIES = [[2, 2], [2, 1], [1, 2], [1, 1], [1, 0], [0, 1], [0, 0]];
+
+  function paintContext(v, before, after) {
+    var rows = library.context(v, before, after), body = $('ctx-body');
+    var all = library.context(v, 99, 99);
     body.innerHTML = '';
     var p = document.createElement('p');
+    var gap = function () { var g = document.createElement('span'); g.className = 'gap'; g.textContent = '… '; p.appendChild(g); };
+    if (rows.length && all.length && rows[0].n > all[0].n) gap();
     rows.forEach(function (r) {
       var sup = document.createElement('sup'); sup.textContent = r.n;
       var span = document.createElement('span'); span.textContent = r.text + ' ';
       if (r.on) span.className = 'on';
       p.appendChild(sup); p.appendChild(span);
     });
+    if (rows.length && all.length && rows[rows.length - 1].n < all[all.length - 1].n) gap();
     body.appendChild(p);
-    el.hidden = false;
+    return p;
+  }
+
+  function openContext() {
+    var v = current && current.verse;
+    if (!v || !library.context(v, 0, 0).length) return;
+    var el = $('ctx'), body = $('ctx-body');
+    el.className = 'ctx color-' + activeColor(current);
+    $('ctx-ref').textContent = current.ref.book + ' ' + current.ref.nums + ' · ' + trName(v.tr);
+    el.hidden = false;                       // laid out but still transparent, so it can be measured
+    var fits = function () { return body.scrollHeight <= body.clientHeight + 1; };
+    var p = null;
+    for (var i = 0; i < CONTEXT_TRIES.length; i++) {
+      p = paintContext(v, CONTEXT_TRIES[i][0], CONTEXT_TRIES[i][1]);
+      p.style.fontSize = '';
+      if (fits()) break;
+    }
+    if (!fits()) {                           // a very long verse on its own: make the text smaller
+      var size = parseFloat(getComputedStyle(p).fontSize);
+      while (!fits() && size > 14) { size -= 1; p.style.fontSize = size + 'px'; }
+    }
     void el.offsetWidth;
     el.classList.add('open');
-    var on = body.querySelector('.on');
-    if (on) body.scrollTop = Math.max(0, on.offsetTop - body.clientHeight / 3);
     armContextTimer();
   }
 
@@ -673,7 +693,6 @@
 
     bindClockTouch();
     $('ctx').addEventListener('click', closeContext);
-    $('ctx-body').addEventListener('scroll', function () { armContextTimer(); });
 
     window.addEventListener('resize', function () {
       fitMain();
