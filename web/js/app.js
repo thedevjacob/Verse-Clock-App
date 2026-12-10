@@ -31,6 +31,7 @@
     scale: 1,
     ntTranslation: 'NKJV',
     includeExtraBooks: false,
+    useLight: true,                  // the Android app: dark colors when the room is dim
     favorites: DEFAULT_FAVORITES.join('\n')
   };
 
@@ -116,10 +117,26 @@
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function minutesOf(hhmm) { var p = String(hhmm || '0:0').split(':'); return (+p[0] || 0) * 60 + (+p[1] || 0); }
 
+  var light = new Core.LightTracker();
+
   function isEvening(h24, m) {
     if (!settings.autoEvening) return false;
+    if (settings.useLight && !preview && light.dark !== null) return light.dark;   // the room decides
     var t = h24 * 60 + m, a = minutesOf(settings.eveningStart), b = minutesOf(settings.eveningEnd);
     return a <= b ? (t >= a && t < b) : (t >= a || t < b);
+  }
+
+  /* The Android app reports the room's light about every two seconds. */
+  function onLux(lux) {
+    var before = light.dark;
+    light.add(lux, Date.now());
+    var el = $('light-status');
+    if (el) {
+      el.textContent = light.lux === null ? 'Room light: measuring…'
+        : 'Room light: about ' + Math.round(light.lux) + ' lux, ' + (light.dark ? 'dim' : 'bright') +
+          (settings.useLight ? '.' : ' (not used).');
+    }
+    if (light.dark !== before && settings.useLight && settings.autoEvening) render(false);
   }
 
   function computeState() {
@@ -353,6 +370,7 @@
     $('evening-start').value = settings.eveningStart;
     $('evening-end').value = settings.eveningEnd;
     $('show-ampm').checked = !!settings.showAmPm;
+    $('use-light').checked = !!settings.useLight;
     $('scale').value = settings.scale;
     $('extra-books').checked = !!settings.includeExtraBooks;
     $('favorites').value = settings.favorites;
@@ -502,6 +520,7 @@
     };
     toggle('auto-evening', 'autoEvening');
     toggle('show-ampm', 'showAmPm');
+    toggle('use-light', 'useLight');
     toggle('extra-books', 'includeExtraBooks');
     $('scale').addEventListener('change', function () { settings.scale = +this.value; changed(); buildTiles(); });
     $('evening-start').addEventListener('change', function () { if (this.value) { settings.eveningStart = this.value; changed(); } });
@@ -702,6 +721,7 @@
       if (document.visibilityState === 'visible') { render(true); if (!wakeLock) requestWakeLock(); }
     });
     window.verseClockOnResume = function () { render(true); };
+    window.verseClockLux = onLux;
     window.verseClockBack = function () {
       if (!$('ctx').hidden) { closeContext(); return true; }
       if ($('sheet-backdrop').hidden) return false;

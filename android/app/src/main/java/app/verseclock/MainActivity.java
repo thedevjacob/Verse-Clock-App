@@ -2,8 +2,13 @@ package app.verseclock;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -47,6 +52,26 @@ public class MainActivity extends Activity {
     private long lastBackPress;
     private int retries;
 
+    // The room's brightness. The page decides what to do with it; the app only reports it.
+    private static final long LUX_REPORT_MS = 2000;
+    private SensorManager sensors;
+    private Sensor lightSensor;
+    private volatile float lastLux = -1f;
+
+    private final SensorEventListener lightListener = new SensorEventListener() {
+        @Override public void onSensorChanged(SensorEvent e) { lastLux = e.values[0]; }
+        @Override public void onAccuracyChanged(Sensor s, int accuracy) { }
+    };
+
+    private final Runnable reportLux = new Runnable() {
+        @Override public void run() {
+            if (web != null && lastLux >= 0) {
+                web.evaluateJavascript("window.verseClockLux && window.verseClockLux(" + lastLux + ")", null);
+            }
+            main.postDelayed(this, LUX_REPORT_MS);
+        }
+    };
+
     /** If the page has not said it is ready in time (a blank screen), start it again. */
     private final Runnable readyWatchdog = () -> {
         if (retries++ < MAX_RETRIES) recreateWebView();
@@ -62,6 +87,8 @@ public class MainActivity extends Activity {
             WebView.setWebContentsDebuggingEnabled(true);
         }
 
+        sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        lightSensor = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_LIGHT);
         createWebView();
     }
 
@@ -159,10 +186,19 @@ public class MainActivity extends Activity {
         hideSystemBars();
         web.onResume();
         web.evaluateJavascript("window.verseClockOnResume && window.verseClockOnResume()", null);
+        if (lightSensor != null) {
+            sensors.registerListener(lightListener, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
+            main.removeCallbacks(reportLux);
+            main.postDelayed(reportLux, LUX_REPORT_MS);
+        }
     }
 
     @Override
     protected void onPause() {
+        if (lightSensor != null) {
+            sensors.unregisterListener(lightListener);
+            main.removeCallbacks(reportLux);
+        }
         web.onPause();
         super.onPause();
     }

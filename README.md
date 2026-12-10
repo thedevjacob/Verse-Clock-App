@@ -48,8 +48,9 @@ must be pressed twice to close it.
 
 ## Settings
 
-- Style, daytime color and evening color, with live previews. The evening color switches on
-  automatically (7 PM to 7 AM by default).
+- Style, daytime color and evening color, with live previews. In the Android app the evening color
+  follows the room: it switches on when the tablet's light sensor sees a dim room, and the clock
+  hours (7 PM to 7 AM by default) are used when there is no sensor or the option is off.
 - 12- or 24-hour clock, AM/PM, text size, and **Try a time** to preview any minute.
 - New Testament translation: KJV, WEB, or NKJV once added.
 - Favorites, one per line (`Psalm 22:1`, `Numbers 6:24-26`). Psalms use Septuagint numbering.

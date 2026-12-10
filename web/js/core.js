@@ -262,6 +262,42 @@
     return out;
   }
 
+
+  // ------------------------------------------------ room light
+  // Decides "dim room" from ambient-light readings (lux) without flickering:
+  // the middle value over the last 30 seconds, two thresholds (so it does not
+  // chatter near one), and at least a minute between changes.
+
+  function LightTracker(opts) {
+    opts = opts || {};
+    this.windowMs = opts.windowMs || 30000;
+    this.darkBelow = opts.darkBelow || 12;       // lux: below this the room is dim
+    this.lightAbove = opts.lightAbove || 35;     // lux: above this it is bright again
+    this.holdMs = opts.holdMs === undefined ? 60000 : opts.holdMs;
+    this.samples = [];
+    this.dark = null;                            // null until there are readings
+    this.lux = null;                             // the smoothed value
+    this.changedAt = 0;
+  }
+
+  /** Add a reading taken at time t (ms). Returns true when it is dim, false when bright, null if unknown. */
+  LightTracker.prototype.add = function (lux, t) {
+    if (!(lux >= 0)) return this.dark;
+    var cut = t - this.windowMs;
+    this.samples.push({ lux: lux, t: t });
+    while (this.samples.length && this.samples[0].t < cut) this.samples.shift();
+    if (this.samples.length < 3) return this.dark;
+    var v = this.samples.map(function (x) { return x.lux; }).sort(function (a, b) { return a - b; });
+    var mid = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+    this.lux = mid;
+    if (this.dark === null) { this.dark = mid < (this.darkBelow + this.lightAbove) / 2; this.changedAt = t; }
+    else if (t - this.changedAt >= this.holdMs) {
+      if (this.dark && mid > this.lightAbove) { this.dark = false; this.changedAt = t; }
+      else if (!this.dark && mid < this.darkBelow) { this.dark = true; this.changedAt = t; }
+    }
+    return this.dark;
+  };
+
   // ---------------------------------------------- NKJV file reader
   // Every format reader produces raw records { book, c, v, text }; book is
   // whatever the file uses (name, abbreviation, USFM id or number). Books are
@@ -753,6 +789,7 @@
     softVerse: softVerse,
     specialsOn: specialsOn,
     greetingFor: greetingFor,
+    LightTracker: LightTracker,
     greetingEmoji: greetingEmoji,
     specialVerses: specialVerses
   };

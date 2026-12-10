@@ -168,6 +168,29 @@ test('Read-around returns neighbouring verses and a saved favorite resolves', ()
   assert.ok(lib.resolveFavorite(ref), 'saved reference resolves: ' + ref);
 });
 
+test('Room light: smoothed, with two thresholds and a hold time', () => {
+  const L = new Core.LightTracker();
+  let t = 0, r;
+  const feed = (lux, secs) => { for (let i = 0; i < secs / 2; i++) { t += 2000; r = L.add(lux, t); } return r; };
+  assert.strictEqual(L.add(3, 0), null, 'unknown until a few readings');
+  assert.strictEqual(feed(2, 10), true, 'dim room');
+  assert.strictEqual(feed(20, 120), true, 'between the thresholds stays as it was');
+  assert.strictEqual(feed(300, 60), false, 'bright room');
+  assert.strictEqual(feed(20, 120), false, 'between the thresholds stays bright');
+  // One bright flash in a dim room (a hallway light) does not flip it.
+  const M = new Core.LightTracker(); t = 0;
+  for (let i = 0; i < 30; i++) { t += 2000; M.add(i === 15 ? 500 : 3, t); }
+  assert.strictEqual(M.dark, true);
+  // Changes are at least a minute apart.
+  const H = new Core.LightTracker(); t = 0;
+  for (let i = 0; i < 10; i++) { t += 2000; H.add(2, t); }
+  for (let i = 0; i < 12; i++) { t += 2000; H.add(500, t); }
+  assert.strictEqual(H.dark, true, 'still inside the hold time');
+  for (let i = 0; i < 20; i++) { t += 2000; H.add(500, t); }
+  assert.strictEqual(H.dark, false);
+  assert.strictEqual(new Core.LightTracker().add(-1, 0), null);
+});
+
 test('Extra books are excluded unless enabled', () => {
   const lib = new Core.Library([{ key: 'LXX', books: LXX.books }]);
   const ids = lib.matches(1, 5).map(x => x.book);

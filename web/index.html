@@ -64,7 +64,9 @@
         <h3>Evening</h3>
         <div class="list">
           <label class="item"><span>Switch to the evening color automatically</span><input id="auto-evening" type="checkbox" class="switch"></label>
-          <div class="item"><span>Evening hours</span><span class="inline"><input id="evening-start" type="time"> <span class="muted">to</span> <input id="evening-end" type="time"></span></div>
+          <label class="item app-only"><span>Match the room’s light <span class="muted">(dark colors when the room is dim)</span></span><input id="use-light" type="checkbox" class="switch"></label>
+          <p id="light-status" class="note app-only"></p>
+          <div class="item"><span>Evening hours <span class="muted">(used when the light isn’t)</span></span><span class="inline"><input id="evening-start" type="time"> <span class="muted">to</span> <input id="evening-end" type="time"></span></div>
         </div>
         <div id="evening-grid" class="tiles"></div>
       </section>
