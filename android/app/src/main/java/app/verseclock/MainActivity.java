@@ -199,6 +199,8 @@ public class MainActivity extends Activity {
             sensors.unregisterListener(lightListener);
             main.removeCallbacks(reportLux);
         }
+        // Music stops when the clock is not on screen.
+        web.evaluateJavascript("window.verseClockOnPause && window.verseClockOnPause()", null);
         web.onPause();
         super.onPause();
     }

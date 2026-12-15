@@ -31,6 +31,8 @@
     scale: 1,
     ntTranslation: 'NKJV',
     includeExtraBooks: false,
+    musicOff: '',                    // songs switched off on the Songs tab, one key per line
+    musicButtons: 'auto',            // 'side' (stacked), 'bottom' (in a row) or 'auto' to suit the screen
     useLight: true,                  // the Android app: dark colors when the room is dim
     favorites: DEFAULT_FAVORITES.join('\n')
   };
@@ -202,7 +204,7 @@
     if (!p.textContent) return;
     var styleId = (/style-(\w+)/.exec(stage.className) || [])[1];
     // The key uses the stage's known size, so a cache hit needs no layout at all.
-    var key = [styleId, settings.scale, w, h100, /has-greet/.test(stage.className), p.textContent].join('|');
+    var key = [styleId, settings.scale, w, h100, /has-greet/.test(stage.className), document.body.classList.contains('music-bottom'), p.textContent].join('|');
     if (fitCache[key]) { p.style.fontSize = fitCache[key] + 'px'; return; }
     if (!box.clientHeight) return;
     var h = h100 / 100;
@@ -227,6 +229,16 @@
     return JSON.stringify(copy) + (st.verse && st.verse.favorite ? settings.favorites : '');
   }
 
+  /* Stacked up the side where the side margin is wide enough to hold them,
+     otherwise in a row along the bottom, with the verse moved up to make room. */
+  function applyMusicLayout() {
+    var side = settings.musicButtons === 'side' ||
+      (settings.musicButtons !== 'bottom' && window.innerWidth * 0.06 >= 49 && window.innerHeight >= 360);
+    document.body.classList.toggle('music-bottom', !side && document.body.classList.contains('has-music'));
+    var music = $('music');
+    music.classList.toggle('row', !side);
+  }
+
   function activeColor(st) { return st.evening ? settings.eveningColor : settings.dayColor; }
 
   function render(force) {
@@ -241,7 +253,10 @@
     if (meta) meta.setAttribute('content', st.evening ? '#150e08' : '#f4e8cf');
 
     var swap = function () {
+      applyMusicLayout();
       fillStage(mainStage, st, settings.style, activeColor(st));
+      var music = $('music');          // the music button wears the clock's colors
+      music.className = music.className.replace(/ ?color-\w+/g, '') + ' color-' + activeColor(st);
       fitMain();
       mainStage.classList.remove('changing');
     };
@@ -264,6 +279,7 @@
     if (!back.hidden) return;
     syncSettingsUI();
     back.hidden = false;
+    showTab('favs');
     void back.offsetWidth;                    // start the transition from the hidden state
     back.classList.add('open');
     buildTiles(SHEET_OPEN_MS);         // draw previews once the sheet has finished sliding in
@@ -312,7 +328,7 @@
   }
 
   function buildTiles(delayMs) {
-    if ($('sheet-backdrop').hidden) return;     // previews are only drawn while Settings is open
+    if ($('sheet-backdrop').hidden || $('tab-settings').hidden) return;   // previews only while they can be seen
     var st = current;
     var groups = [
       ['style-grid', Looks.styles, function (s) { return [function () { return s.id; }, function () { return activeColor(st); }, settings.style === s.id, function () { settings.style = s.id; }]; }],
@@ -373,9 +389,7 @@
     $('use-light').checked = !!settings.useLight;
     $('scale').value = settings.scale;
     $('extra-books').checked = !!settings.includeExtraBooks;
-    $('favorites').value = settings.favorites;
     updateNtNote();
-    updateFavoritesStatus();
     updateNkjvStatus();
     updatePreviewUI();
     updateNowShowing();
@@ -399,13 +413,243 @@
     }
   }
 
-  function updateFavoritesStatus() {
-    var list = favoriteList(), missing = [];
-    list.forEach(function (f) { if (!library.resolveFavorite(f)) missing.push(f); });
-    var el = $('favorites-status');
-    var found = list.length - missing.length;
-    el.textContent = found + ' of ' + list.length + ' favorites found.' + (missing.length ? ' Not found: ' + missing.join(', ') + '.' : '');
-    el.classList.toggle('error', found === 0);
+  // ------------------------------------------------------------- favorites
+
+  function sameRef(a, b) {
+    var x = Core.parseReference(a), y = Core.parseReference(b);
+    return !!(x && y && x.book === y.book && x.c === y.c && x.v === y.v && x.vEnd === y.vEnd);
+  }
+  function isFavorite(text) { return favoriteList().some(function (f) { return sameRef(f, text); }); }
+
+  function setFavorites(list) {
+    settings.favorites = list.join('\n');
+    saveSettings();
+  }
+  function removeFavorite(text) { setFavorites(favoriteList().filter(function (f) { return !sameRef(f, text); })); }
+
+  /* "jn 3:16" as typed, written the way the clock writes it. */
+  function tidyRef(typed) {
+    var v = library.resolveFavorite(typed);
+    if (!v) return null;
+    var full = (v.name || library.bookName(v.tr, v.book)) + ' ' + (v.displayC || v.c) + ':' + v.v + (v.vEnd !== v.v ? '\u2013' + v.vEnd : '');
+    return { ref: sameRef(full, typed) ? full : typed.trim(), verse: v };
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  /* One row: the reference and its first line. Tap to read it all, or remove it. */
+  function favoriteRow(ref) {
+    var verse = library.resolveFavorite(ref);
+    var row = el('div', 'fav');
+    var head = el('button', 'fav-head');
+    head.type = 'button';
+    head.appendChild(el('b', '', ref));
+    head.appendChild(el('span', 'fav-snippet', verse ? Core.softVerse(verse.text) : 'Verse not found'));
+    var body = el('div', 'fav-body');
+    if (verse) body.appendChild(el('p', 'fav-text', Core.softVerse(verse.text)));
+    var heart = el('button', 'fav-heart', '\u2665');
+    heart.type = 'button';
+    heart.setAttribute('aria-label', 'Remove ' + ref + ' from favorites');
+    head.addEventListener('click', function () {
+      var open = !row.classList.contains('open');
+      each($('fav-list').children, function (r) { r.classList.remove('open'); });
+      row.classList.toggle('open', open);
+    });
+    heart.addEventListener('click', function () {
+      var before = favoriteList();
+      removeFavorite(ref);
+      var gone = el('div', 'fav gone');
+      gone.appendChild(el('span', '', 'Removed ' + ref));
+      var undo = el('button', '', 'Undo');
+      undo.type = 'button';
+      undo.addEventListener('click', function () {
+        var now = favoriteList();
+        now.splice(Math.min(before.indexOf(ref), now.length), 0, ref);
+        setFavorites(now);
+        gone.parentNode.replaceChild(favoriteRow(ref), gone);
+      });
+      gone.appendChild(undo);
+      row.parentNode.replaceChild(gone, row);
+    });
+    row.appendChild(head);
+    row.appendChild(heart);
+    row.appendChild(body);
+    return row;
+  }
+
+  function buildFavorites() {
+    var list = $('fav-list');
+    list.innerHTML = '';
+    favoriteList().reverse().forEach(function (ref) { list.appendChild(favoriteRow(ref)); });   // newest first
+    if (!list.firstChild) list.appendChild(el('p', 'note', 'Nothing saved yet.'));
+  }
+
+  // ----------------------------------------------------------------- tabs
+
+  function showTab(name) {
+    each(document.querySelectorAll('.tabs button'), function (b) {
+      var on = b.getAttribute('data-tab') === name;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on);
+      $('tab-' + b.getAttribute('data-tab')).hidden = !on;
+    });
+    if (name === 'favs') {
+      $('fav-input').value = '';
+      $('fav-preview').textContent = '';
+      buildFavorites();
+    }
+    if (name === 'songs') buildSongs();
+    document.querySelector('.sheet').scrollTop = 0;
+    if (name === 'settings') buildTiles();
+  }
+
+  // ---------------------------------------------------------------- songs
+
+  var player = null;
+
+  function offList() { return settings.musicOff.split('\n').filter(Boolean); }
+
+  /* "songs/Church Name - Album Name" -> what to call it on screen. */
+  function albumOf(folder) {
+    var parts = String(folder || '').split('/'), name = parts.pop() || 'Other', cut = name.indexOf(' - ');
+    return { group: parts[0] === 'hymns' ? 'Hymns' : 'Songs',
+             title: cut < 0 ? name : name.slice(cut + 3), by: cut < 0 ? '' : name.slice(0, cut) };
+  }
+
+  function makeSwitch(label, onChange) {
+    var input = el('input', 'switch');
+    input.type = 'checkbox';
+    input.setAttribute('aria-label', label);
+    input.addEventListener('change', onChange);
+    return input;
+  }
+
+  function setSongs(keys, on) {
+    var off = offList().filter(function (k) { return keys.indexOf(k) < 0; });
+    if (!on) off = off.concat(keys);
+    settings.musicOff = off.join('\n');
+    saveSettings();
+    if (player) player.setOff(off);
+    paintSongs();
+  }
+
+  /* One album: a header with a switch for all of it, and its songs underneath. */
+  function albumCard(album) {
+    var card = el('div', 'list album'), head = el('div', 'album-head');
+    var open = el('button', 'album-open');
+    open.type = 'button';
+    open.appendChild(el('b', '', album.title));
+    open.appendChild(el('span', 'album-by', album.by));
+    open.appendChild(el('span', 'album-count'));
+    open.addEventListener('click', function () { card.classList.toggle('open'); });
+    var all = makeSwitch('Play ' + album.title, function () { setSongs(album.keys, this.checked); });
+    head.appendChild(open);
+    head.appendChild(all);
+    card.appendChild(head);
+    var rows = el('div', 'album-songs');
+    album.tracks.forEach(function (index, n) {
+      var row = el('div', 'song'), name = el('button', 'song-name', window.HYMNS[index].title);
+      name.type = 'button';
+      name.setAttribute('data-index', index);
+      name.addEventListener('click', function () { if (player) player.toggle(index); });
+      var sw = makeSwitch('Play ' + window.HYMNS[index].title, function () { setSongs([album.keys[n]], this.checked); });
+      sw.setAttribute('data-key', album.keys[n]);
+      row.appendChild(name);
+      row.appendChild(sw);
+      rows.appendChild(row);
+    });
+    card.appendChild(rows);
+    card._keys = album.keys;
+    return card;
+  }
+
+  function buildSongs() {
+    var box = $('song-groups');
+    if (!player || box.firstChild) { paintSongs(); return; }     // built once; keeps what is opened
+    var albums = [], byFolder = {};
+    window.HYMNS.forEach(function (t, i) {
+      var folder = t.folder || '';
+      if (!byFolder[folder]) {
+        byFolder[folder] = albumOf(folder);
+        byFolder[folder].tracks = [];
+        byFolder[folder].keys = [];
+        albums.push(byFolder[folder]);
+      }
+      byFolder[folder].tracks.push(i);
+      byFolder[folder].keys.push(window.VerseClockMusic.trackKey(t));
+    });
+    ['Songs', 'Hymns'].forEach(function (group) {
+      var mine = albums.filter(function (a) { return a.group === group; });
+      if (!mine.length) return;
+      var section = el('section', 'group');
+      section.appendChild(el('h3', '', group));
+      mine.forEach(function (a) { section.appendChild(albumCard(a)); });
+      box.appendChild(section);
+    });
+    paintSongs();
+  }
+
+  /* Bring switches, counts and the playing mark up to date. */
+  function paintSongs() {
+    if (!player) return;
+    var off = {}, total = window.HYMNS.length, count = 0, playing = player.playing();
+    offList().forEach(function (k) { off[k] = true; });
+    window.HYMNS.forEach(function (t) { if (!off[window.VerseClockMusic.trackKey(t)]) count++; });
+    $('songs-summary').textContent = count + ' of ' + total + ' will play, shuffled. Tap a name to hear it; switch off any you don\u2019t want.';
+    each(document.querySelectorAll('.album'), function (card) {
+      var on = card._keys.filter(function (k) { return !off[k]; }).length;
+      card.querySelector('.album-count').textContent = on === card._keys.length ? on + ' songs' : on + ' of ' + card._keys.length;
+      card.querySelector('.album-head input').checked = on > 0;
+    });
+    each(document.querySelectorAll('.song'), function (row) {
+      var input = row.querySelector('input'), name = row.querySelector('.song-name');
+      input.checked = !off[input.getAttribute('data-key')];
+      row.classList.toggle('playing', +name.getAttribute('data-index') === playing);
+    });
+  }
+
+  function bindFavorites() {
+    each(document.querySelectorAll('.tabs button'), function (b) {
+      b.addEventListener('click', function () { showTab(b.getAttribute('data-tab')); });
+    });
+    $('fav-input').addEventListener('input', function () {
+      var found = tidyRef(this.value), out = $('fav-preview');
+      out.classList.remove('error');
+      out.textContent = found ? found.ref + ' \u2014 ' + Core.softVerse(found.verse.text) : '';
+    });
+    $('fav-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var typed = $('fav-input').value, found = tidyRef(typed), out = $('fav-preview');
+      if (!typed.trim()) return;
+      out.classList.toggle('error', !found);
+      if (!found) { out.textContent = 'No verse found for that. Try a form like John 3:16.'; return; }
+      if (isFavorite(found.ref)) { out.textContent = found.ref + ' is already in your favorites.'; return; }
+      setFavorites(favoriteList().concat(found.ref));
+      $('fav-input').value = '';
+      $('fav-input').blur();
+      out.textContent = 'Added ' + found.ref + '.';
+      buildFavorites();
+    });
+    $('ctx-fav').addEventListener('click', function (ev) {
+      ev.stopPropagation();                  // the card itself closes on tap
+      var ref = this.getAttribute('data-ref');
+      if (isFavorite(ref)) removeFavorite(ref); else setFavorites(favoriteList().concat(ref));
+      paintContextHeart(ref);
+      armContextTimer();
+    });
+  }
+
+  function paintContextHeart(ref) {
+    var on = isFavorite(ref), b = $('ctx-fav');
+    b.setAttribute('data-ref', ref);
+    b.textContent = on ? '\u2665 Saved' : '\u2661 Save';
+    b.classList.toggle('on', on);
+    b.hidden = !library.resolveFavorite(ref);
   }
 
   function updateNkjvStatus(extra) {
@@ -525,7 +769,7 @@
     $('scale').addEventListener('change', function () { settings.scale = +this.value; changed(); buildTiles(); });
     $('evening-start').addEventListener('change', function () { if (this.value) { settings.eveningStart = this.value; changed(); } });
     $('evening-end').addEventListener('change', function () { if (this.value) { settings.eveningEnd = this.value; changed(); } });
-    $('favorites').addEventListener('input', function () { settings.favorites = this.value; saveSettings(); updateFavoritesStatus(); });
+    bindFavorites();
     // "Try a time" / "Try a day": show how the clock looks at another moment, for a minute.
     var startPreview = function () {
       var t = $('preview-time').value, d = $('preview-date').value;
@@ -606,13 +850,8 @@
     var v = current && current.verse;
     if (!v) return;
     var text = current.ref.book + ' ' + current.ref.nums;
-    var mine = Core.parseReference(text);
-    var dup = favoriteList().some(function (f) {
-      var r = Core.parseReference(f);
-      return r && mine && r.book === mine.book && r.c === mine.c && r.v === mine.v && r.vEnd === mine.vEnd;
-    });
-    if (dup) { toast('Already in your favorites'); return; }
-    if (!mine || !library.resolveFavorite(text)) { toast('That verse can’t be saved'); return; }
+    if (isFavorite(text)) { toast('Already in your favorites'); return; }
+    if (!library.resolveFavorite(text)) { toast('That verse can’t be saved'); return; }
     settings.favorites = settings.favorites.replace(/\s+$/, '') + '\n' + text;
     saveSettings();
     toast('Saved to your favorites: ' + text);
@@ -649,6 +888,7 @@
     var el = $('ctx'), body = $('ctx-body');
     el.className = 'ctx color-' + activeColor(current);
     $('ctx-ref').textContent = current.ref.book + ' ' + current.ref.nums + ' · ' + trName(v.tr);
+    paintContextHeart(current.ref.book + ' ' + current.ref.nums);
     el.hidden = false;                       // laid out but still transparent, so it can be measured
     var fits = function () { return body.scrollHeight <= body.clientHeight + 1; };
     var p = null;
@@ -711,9 +951,12 @@
     bindSettings();
 
     bindClockTouch();
+    if (window.VerseClockMusic) player = window.VerseClockMusic.start(offList());
+    if (player) player.onChange(function () { if (!$('sheet-backdrop').hidden && !$('tab-songs').hidden) paintSongs(); });
     $('ctx').addEventListener('click', closeContext);
 
     window.addEventListener('resize', function () {
+      applyMusicLayout();
       fitMain();
       if (!$('sheet-backdrop').hidden) buildTiles();
     });

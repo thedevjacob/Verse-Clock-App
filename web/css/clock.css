@@ -410,15 +410,44 @@ input.switch:checked { background: #34a853; }
 input.switch:checked::after { transform: translateX(22px); }
 
 input[type="range"] { flex: 1; max-width: 380px; accent-color: var(--sheet-accent); }
-textarea {
-  width: 100%;
-  border: 0;
-  border-radius: 16px;
-  background: var(--sheet-group);
-  padding: 14px 18px;
-  font: 18px/1.5 "Inter", sans-serif;
-  color: var(--sheet-ink);
-}
+/* Tabs across the top of Settings, then favorites and songs. */
+.tabs { display: flex; flex: 1; max-width: 560px; gap: 4px; padding: 4px; border-radius: 14px; background: rgba(0, 0, 0, 0.06); }
+.sheet .tabs button { flex: 1; min-height: 44px; border-radius: 11px; background: transparent; color: var(--sheet-muted); font-weight: 600; }
+.sheet .tabs button.on { background: #fff; color: var(--sheet-ink); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
+body:not(.has-music) .sheet .tabs button.music-only { display: none; }
+
+.fav-form { display: flex; gap: 10px; margin-top: 18px; }
+.sheet .fav-form input { flex: 1; min-width: 0; min-height: 52px; padding: 8px 18px; border: 0; border-radius: 14px; font: inherit; color: var(--sheet-ink); background: var(--sheet-group); box-shadow: inset 0 0 0 1px var(--sheet-line); }
+#fav-preview:empty { display: none; }
+#fav-list { margin-top: 14px; }
+.fav { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--sheet-line); }
+.fav:last-child { border-bottom: 0; }
+.sheet button.fav-head { display: flex; flex: 1; min-width: 0; align-items: center; gap: 14px; min-height: 60px; border-radius: 0; background: transparent; text-align: left; }
+.fav-head b { flex: 0 0 auto; font-weight: 600; }
+.fav-snippet { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sheet-muted); font-size: 16px; }
+.fav.open .fav-snippet { visibility: hidden; }
+.sheet button.fav-heart { flex: 0 0 auto; width: 52px; margin-right: 6px; padding: 0; background: transparent; color: var(--sheet-accent); font-size: 24px; }
+.fav-body { display: none; flex: 0 0 100%; padding: 0 18px 16px; }
+.fav.open .fav-body { display: block; }
+.fav-text { margin: 0; font: 22px/1.5 "Lora", serif; }
+.fav.gone { flex-wrap: nowrap; justify-content: space-between; gap: 14px; min-height: 60px; padding: 6px 18px; color: var(--sheet-muted); }
+#fav-list > .note { padding: 8px 14px; }
+.ctx-foot button.on { color: var(--accent); }
+
+.album { margin-bottom: 10px; }
+.album-head { display: flex; align-items: center; gap: 12px; padding-right: 18px; }
+.sheet button.album-open { display: flex; flex: 1; min-width: 0; align-items: center; align-content: center; flex-wrap: wrap; column-gap: 10px; min-height: 66px; border-radius: 0; background: transparent; text-align: left; }
+.album-open b { font-weight: 600; }
+.album-by { color: var(--sheet-muted); font-size: 15px; }
+.album-count { margin-left: auto; color: var(--sheet-muted); font-size: 15px; }
+.album-count::after { content: " \203A"; display: inline-block; margin-left: 6px; }
+.album.open .album-count::after { content: " \2304"; }
+.album-songs { display: none; }
+.album.open .album-songs { display: block; }
+.song { display: flex; align-items: center; gap: 12px; padding: 0 18px 0 0; border-top: 1px solid var(--sheet-line); }
+.sheet button.song-name { flex: 1; min-width: 0; min-height: 54px; padding-left: 30px; border-radius: 0; background: transparent; text-align: left; font-size: 17px; }
+.song.playing .song-name { color: var(--sheet-accent); font-weight: 600; }
+.song.playing .song-name::after { content: "  \266A"; white-space: pre; }
 
 .preview-banner {
   position: fixed;
@@ -544,6 +573,79 @@ textarea {
   color: var(--ink);
   font: 600 2.3vh "Inter", sans-serif;
 }
+
+/* ============================================================ music button */
+
+/* Faint in the bottom left corner until it is used. The buttons stack up the
+   side margin, where no verse text goes. Colors follow the clock's. */
+.music {
+  position: fixed;
+  left: 5px;
+  bottom: 10px;
+  z-index: 4;
+  color: var(--time, #4a2a14);
+}
+.music[hidden] { display: none; }
+.music-row { display: flex; flex-direction: column-reverse; align-items: center; gap: 8px; width: 44px; }
+.music button {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line, rgba(90, 55, 25, 0.25));
+  border-radius: 50%;
+  background: var(--bg, rgba(128, 128, 128, 0.18));
+  color: inherit;
+  opacity: 0.55;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.music button:active { transform: scale(0.92); }
+.music svg { width: 22px; height: 22px; fill: currentColor; }
+.music .i-pause, .music.playing .i-play { display: none; }
+.music.playing .i-pause { display: block; }
+.music.open button { opacity: 0.85; }
+.music button.extra {
+  width: 38px;
+  height: 38px;
+  opacity: 0;
+  transform: translateY(10px) scale(0.6);
+  pointer-events: none;
+}
+.music.open button.extra { opacity: 0.85; transform: none; pointer-events: auto; }
+.music button.more { position: absolute; left: 0; bottom: 0; opacity: 0; transform: translateX(-12px); pointer-events: none; }
+.music .more svg { transform: rotate(-90deg); }        /* stacked: points up */
+.music .more svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+/* Tucked away: the three slide off the left edge and only ">" is left. */
+.music.mini .music-row button:not(.more) { opacity: 0; transform: translateY(30px); pointer-events: none; }
+.music.mini button.more { opacity: 0.55; transform: none; pointer-events: auto; }
+/* In a row along the bottom instead. */
+.music.row { left: 10px; }
+.music.row .music-row { flex-direction: row; width: auto; }
+.music.row .more svg { transform: none; }                  /* points right */
+.music.row.mini .music-row button:not(.more) { transform: translateX(-60px); }
+.music.row .music-title { left: 150px; bottom: 13px; }
+body.music-bottom #clock .stage { padding-bottom: 66px; }
+body.music-bottom #clock .style-corner.is-fav .s-ref { left: auto; right: 5cqw; }
+body:not(.has-music) .music-only { display: none; }
+.music-title {
+  position: absolute;
+  left: 52px;                     /* along the bottom edge, under the verse */
+  bottom: 0;
+  max-width: 40vw;
+  font: 500 12px/1.3 "Inter", sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.music-title.show { opacity: 0.8; }
+/* The corner style keeps its reference in that corner; move it past the button. */
+body.has-music .style-corner.is-fav .s-ref { left: 11cqw; }
 
 body:not(.is-app) .app-only { display: none; }
 body.is-app .browser-only { display: none; }

@@ -265,15 +265,15 @@
 
   // ------------------------------------------------ room light
   // Decides "dim room" from ambient-light readings (lux) without flickering:
-  // the middle value over the last 30 seconds, two thresholds (so it does not
-  // chatter near one), and at least a minute between changes.
+  // the middle value over the last 10 seconds, two thresholds (so it does not
+  // chatter near one), and at least 15 seconds between changes.
 
   function LightTracker(opts) {
     opts = opts || {};
-    this.windowMs = opts.windowMs || 30000;
+    this.windowMs = opts.windowMs || 10000;
     this.darkBelow = opts.darkBelow || 12;       // lux: below this the room is dim
     this.lightAbove = opts.lightAbove || 35;     // lux: above this it is bright again
-    this.holdMs = opts.holdMs === undefined ? 60000 : opts.holdMs;
+    this.holdMs = opts.holdMs === undefined ? 15000 : opts.holdMs;
     this.samples = [];
     this.dark = null;                            // null until there are readings
     this.lux = null;                             // the smoothed value

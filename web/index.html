@@ -31,25 +31,62 @@
   <div id="preview-banner" class="preview-banner" hidden></div>
   <div id="toast" class="toast" hidden></div>
 
+  <!-- Your own recordings, shuffled (see docs/music.md). -->
+  <div id="music" class="music" hidden>
+    <div id="music-title" class="music-title"></div>
+    <div class="music-row">
+      <button id="music-play" type="button" aria-label="Play music">
+        <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+        <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.500 5H17v14h-3.500z"/></svg>
+      </button>
+      <button id="music-back" type="button" class="extra" aria-label="Start over, or previous"><svg viewBox="0 0 24 24"><path d="M6 6h2.5v12H6zM19 6v12l-9-6z"/></svg></button>
+      <button id="music-next" type="button" class="extra" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M15.500 6H18v12h-2.500zM5 6l9 6-9 6z"/></svg></button>
+      <button id="music-more" type="button" class="more" aria-label="Show music buttons"><svg viewBox="0 0 24 24"><path d="M9.500 5.500 16 12l-6.500 6.500"/></svg></button>
+    </div>
+  </div>
+
   <!-- Tap the verse: the verses around it. -->
   <div id="ctx" class="ctx" hidden>
     <div class="ctx-card" role="dialog" aria-label="Read around this verse">
       <div id="ctx-ref" class="ctx-ref"></div>
       <div id="ctx-body" class="ctx-body"></div>
-      <div class="ctx-foot"><span>Tap to close</span><button id="ctx-settings" type="button">Settings</button></div>
+      <div class="ctx-foot"><span>Tap to close</span><button id="ctx-fav" type="button"></button><button id="ctx-settings" type="button">Settings</button></div>
     </div>
   </div>
 
   <div id="sheet-backdrop" class="sheet-backdrop" hidden>
     <div class="sheet" role="dialog" aria-label="Settings">
       <header class="sheet-head">
-        <div>
-          <h2>Verse Clock</h2>
-          <p id="now-showing" class="sub"></p>
-        </div>
+        <nav class="tabs" role="tablist">
+          <button type="button" role="tab" data-tab="favs">&#9829; Favorites</button>
+          <button type="button" role="tab" data-tab="songs" class="music-only">&#9834; Songs</button>
+          <button type="button" role="tab" data-tab="settings">Settings</button>
+        </nav>
         <button id="settings-done" type="button" class="done">Done</button>
       </header>
 
+      <div id="tab-favs" role="tabpanel">
+        <form id="fav-form" class="fav-form" autocomplete="off">
+          <input id="fav-input" type="text" placeholder="Add a verse, like John 3:16" spellcheck="false" enterkeyhint="done">
+          <button id="fav-add" type="submit" class="done">Add</button>
+        </form>
+        <p id="fav-preview" class="note"></p>
+        <div id="fav-list" class="list"></div>
+        <p class="note">Tap a verse to read it all; tap its heart to remove it. You can also hold a verse on the clock to save it. These show when no verse matches the time, such as on the hour. Psalms use Septuagint numbering.</p>
+      </div>
+
+      <div id="tab-songs" role="tabpanel" hidden>
+        <p id="songs-summary" class="note"></p>
+        <div class="list">
+          <div class="item"><span>Buttons on the clock</span>
+            <div class="seg" data-setting="musicButtons"><button type="button" data-value="auto">Auto</button><button type="button" data-value="side">Up the side</button><button type="button" data-value="bottom">Along the bottom</button></div>
+          </div>
+        </div>
+        <div id="song-groups"></div>
+      </div>
+
+      <div id="tab-settings" role="tabpanel" hidden>
+      <p id="now-showing" class="note"></p>
       <section class="group">
         <h3>Style</h3>
         <div id="style-grid" class="tiles"></div>
@@ -96,10 +133,6 @@
             <span class="muted">Updated Brenton English Septuagint, with Septuagint (Agpeya) Psalm numbering</span></div>
           <label class="item"><span>Also use 1 Esdras, Prayer of Manasseh, 3 &amp; 4 Maccabees <span class="muted">(not in the Coptic Orthodox canon)</span></span><input id="extra-books" type="checkbox" class="switch"></label>
         </div>
-        <h4>Favorites</h4>
-        <p class="note">Shown when no verse matches the time, such as on the hour. One per line; Psalms use Septuagint numbering.</p>
-        <textarea id="favorites" rows="7" spellcheck="false"></textarea>
-        <p id="favorites-status" class="note"></p>
       </section>
 
       <section class="group">
@@ -132,6 +165,7 @@
         <p class="note">Fonts: Inter, EB Garamond, Lora, Fraunces and Cinzel (SIL Open Font License).
           Works fully offline: no network, no accounts.</p>
       </section>
+      </div>
     </div>
   </div>
 </template>
@@ -140,8 +174,10 @@
 <script src="data/web-nt.js"></script>
 <script src="data/nkjv-nt.js" onerror="this.remove()"></script>
 <script src="data/special-days.js" onerror="this.remove()"></script>
+<script src="data/hymns.js" onerror="this.remove()"></script>
 <script src="js/core.js"></script>
 <script src="js/looks.js"></script>
+<script src="js/music.js"></script>
 <script src="js/app.js"></script>
 </head>
 <body></body>

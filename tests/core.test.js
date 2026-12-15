@@ -181,14 +181,29 @@ test('Room light: smoothed, with two thresholds and a hold time', () => {
   const M = new Core.LightTracker(); t = 0;
   for (let i = 0; i < 30; i++) { t += 2000; M.add(i === 15 ? 500 : 3, t); }
   assert.strictEqual(M.dark, true);
-  // Changes are at least a minute apart.
+  // Changes are at least 15 seconds apart.
   const H = new Core.LightTracker(); t = 0;
-  for (let i = 0; i < 10; i++) { t += 2000; H.add(2, t); }
-  for (let i = 0; i < 12; i++) { t += 2000; H.add(500, t); }
+  for (let i = 0; i < 4; i++) { t += 2000; H.add(2, t); }
+  for (let i = 0; i < 3; i++) { t += 2000; H.add(500, t); }
   assert.strictEqual(H.dark, true, 'still inside the hold time');
-  for (let i = 0; i < 20; i++) { t += 2000; H.add(500, t); }
+  for (let i = 0; i < 10; i++) { t += 2000; H.add(500, t); }
   assert.strictEqual(H.dark, false);
   assert.strictEqual(new Core.LightTracker().add(-1, 0), null);
+});
+
+test('Music shuffle: every track once per round, and back walks the same order', () => {
+  const { Playlist } = require('../web/js/music.js');
+  const p = new Playlist(7);
+  const first = [...Array(7)].map(() => p.next());
+  assert.strictEqual(new Set(first).size, 7);
+  const second = [...Array(7)].map(() => p.next());
+  assert.strictEqual(new Set(second).size, 7);
+  assert.notStrictEqual(second[0], first[6], 'no immediate repeat between rounds');
+  assert.strictEqual(p.previous(), second[5]);
+  assert.strictEqual(p.next(), second[6]);
+  assert.strictEqual(new Playlist(0).next(), -1);
+  const one = new Playlist(1);
+  assert.deepStrictEqual([one.next(), one.next(), one.previous()], [0, 0, 0]);
 });
 
 test('Extra books are excluded unless enabled', () => {

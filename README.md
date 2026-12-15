@@ -53,7 +53,7 @@ must be pressed twice to close it.
   hours (7 PM to 7 AM by default) are used when there is no sensor or the option is off.
 - 12- or 24-hour clock, AM/PM, text size, and **Try a time** to preview any minute.
 - New Testament translation: KJV, WEB, or NKJV once added.
-- Favorites, one per line (`Psalm 22:1`, `Numbers 6:24-26`). Psalms use Septuagint numbering.
+- Favorites: see, read, add and remove saved verses (`Psalm 22:1`, `Numbers 6:24-26`). Psalms use Septuagint numbering.
 
 Settings are stored on the device.
 
@@ -62,6 +62,7 @@ Settings are stored on the device.
 - **[Add the NKJV](docs/nkjv.md)** from your own copy. It is never stored in this repository.
 - **[Special days](docs/special-days.md):** a greeting and a chosen verse on birthdays and other dates,
   from a private file that is never committed.
+- **[Music](docs/music.md):** a play button for your own recordings, shuffled.
 - **[Update over Wi-Fi](docs/updating-over-wifi.md):** install new versions without a cable.
 - **[Run it on a dedicated tablet](docs/dedicated-tablet.md):** open the clock after a restart,
   keep the screen on, no lock screen, adaptive brightness, removing preinstalled apps.

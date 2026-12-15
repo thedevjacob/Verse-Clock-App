@@ -52,8 +52,11 @@ def main() -> None:
     html = html.replace(days_tag, script_tag(days_file.read_text(encoding="utf-8"), "days")
                         if with_nkjv and days_file.exists() else "")
 
+    # Recordings are separate files, so the single-file clock has no music.
+    html = html.replace('<script src="data/hymns.js" onerror="this.remove()"></script>', "")
+
     for src, role in [("data/brenton-ot.js", "data"), ("data/kjv-nt.js", "data"), ("data/web-nt.js", "data"),
-                      ("js/core.js", "core"), ("js/looks.js", "looks"), ("js/app.js", "app")]:
+                      ("js/core.js", "core"), ("js/looks.js", "looks"), ("js/music.js", "music"), ("js/app.js", "app")]:
         tag = f'<script src="{src}"></script>'
         if tag not in html:
             raise SystemExit(f"{tag} not found in index.html")

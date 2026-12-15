@@ -34,3 +34,7 @@ private/
 
 # Private: birthdays and other special days (see docs/special-days.md).
 web/data/special-days.js
+
+# Your own recordings (see docs/music.md).
+web/data/hymns/
+web/data/hymns.js
